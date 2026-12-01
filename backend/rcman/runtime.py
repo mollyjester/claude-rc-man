@@ -312,8 +312,8 @@ NETWORK = "pasta:--no-map-gw"
 # its own: the kernel refuses a new /proc where parts of the one there are covered.
 UNMASK_PROC = "--security-opt=unmask=/proc/*"
 # The seccomp profile of every workspace container, in the tools (the installer writes it,
-# installer/install.py workspace_seccomp): Podman's default, with a container nested in the
-# workspace allowed to name its own UTS namespace.
+# installer/install.py ensure_podman_tools): Podman's default, with the calls of
+# helpers/seccomp.py ALLOWED_CALLS allowed whatever the capabilities.
 SECCOMP = "seccomp.json"
 # What is said when a file of the instructions for Claude (helpers/instructions.py), which the
 # installer writes into the tools, is not there: no workspace container is made without it.

@@ -262,8 +262,8 @@ back by `read_status`, which takes only a JSON object with exactly `FIELDS`:
   (`PODMAN_PUBLISH`, `PODMAN_STATE_SH`), each written before the wrapper, from
   `backend/rcman/podman/` in `PODMAN_TOOLS`, and the workspaces' seccomp profile
   `WORKSPACE_SECCOMP`, which `helpers/seccomp.py` derives from Podman's own (`PODMAN_SECCOMP`,
-  which must be there) with its `UTS_CALLS` allowed; `tests/test_seccomp.py` holds the derived
-  profile to Podman's with exactly those two calls allowed, and plants others, over a fixed
+  which must be there) with its `ALLOWED_CALLS` allowed; `tests/test_seccomp.py` holds the derived
+  profile to Podman's with exactly those calls allowed, and plants others, over a fixed
   recording of Podman's profile (`tests/fakes/podman-seccomp.json`), recorded again when the
   product starts failing against real Podman (see
   [runtime.md](runtime.md#containers-in-a-workspace)); and, by `ensure_instructions`, the
