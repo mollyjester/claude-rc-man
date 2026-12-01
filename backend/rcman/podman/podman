@@ -13,9 +13,17 @@
 # not root. HERE/state.sh reads the record and holds the lock under which the nest is made. Where
 # the image has no Podman, the next program of the name on the PATH runs. Where it has,
 # HERE/publish.sh says what a port asked to be published comes to.
+#
+# Called as docker where the image has Docker Engine (DOCKERD, DOCKER and ROOTLESSKIT), it runs
+# Docker Engine instead, before anything else, since an image of a repository's own may have
+# Docker Engine and no Podman: HERE/docker.sh runs Docker's CLI against the caller's own daemon,
+# which it starts first where none runs.
 B=/opt/rcman/bin/busybox
 HERE=/opt/rcman/podman
 PODMAN=/usr/bin/podman
+DOCKERD=/usr/bin/dockerd
+DOCKER=/usr/bin/docker
+ROOTLESSKIT=/usr/bin/rootlesskit
 STATE=/run/rcman-podman
 NAME=${0##*/}
 # The global options of podman's, and docker's, that take a value as the next argument.
@@ -66,6 +74,21 @@ next_on_path() {
 	return 1
 }
 
+if [ "$NAME" = docker ] && [ -x "$DOCKERD" ]; then
+	# a daemon the caller named is the one used, whatever runs one here
+	if { [ -n "${DOCKER_HOST-}" ] || { [ -n "${DOCKER_CONTEXT-}" ] && [ "$DOCKER_CONTEXT" != default ]; }; } &&
+		[ -x "$DOCKER" ]; then
+		exec "$DOCKER" "$@"
+	fi
+	if [ ! -x "$ROOTLESSKIT" ]; then
+		say "Docker Engine here runs rootless, in RootlessKit, which this image does not have; install docker-ce-rootless-extras"
+		exit 125
+	fi
+	if [ -x "$DOCKER" ]; then
+		. "$HERE/docker.sh"
+		docker_engine "$@"
+	fi
+fi
 if [ ! -x "$PODMAN" ]; then
 	if own=$(next_on_path); then
 		exec "$own" "$@"
@@ -75,7 +98,7 @@ if [ ! -x "$PODMAN" ]; then
 fi
 . "$HERE/publish.sh"
 if [ "$(subcommand "$@")" = compose ]; then
-	say "compose is not run here; run each container with $NAME run"
+	say "compose is not run by Podman here; run each container with $NAME run. docker compose runs where the image has Docker Engine, as the default image has"
 	exit 125
 fi
 export CONTAINERS_CONF="$HERE/containers.conf" CONTAINERS_REGISTRIES_CONF="$HERE/registries.conf"

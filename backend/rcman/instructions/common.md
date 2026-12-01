@@ -21,10 +21,24 @@ You are running in a container of your own, made for one person.
   `forwardPorts` takes effect at the workspace's next rebuild.
 - A server meant to be opened that way must listen on `127.0.0.1` or `0.0.0.0`, not
   on IPv6 only, and serve plain http.
-- Containers started with `podman` or `docker` share this workspace's network.
+- Containers started with `podman` share this workspace's network.
   `-p`, `--publish` and `-P` publish nothing. A container listening on port 8000 is
   at `localhost:8000`, and two containers can't listen on the same port.
-  `docker compose` isn't available.
+  `podman compose` isn't available.
+- Where `docker version` names a Docker Engine server, or `/usr/bin/dockerd`,
+  `/usr/bin/docker` and `/usr/bin/rootlesskit` are all there, `docker` is Docker
+  Engine, a daemon of your own user's that the first `docker` command after the
+  workspace starts also starts:
+  - Its containers get networks of their own, and cannot reach this workspace's own
+    `localhost`. A port published with `-p` is on this workspace's own addresses:
+    `-p 127.0.0.1:5433:5432` is at `localhost:5433` here, and can be listed in
+    `forwardPorts`. Privileged ports cannot be published.
+  - `docker compose` and `docker build --secret` work.
+  - There are no cgroups for Docker here: `--memory` is accepted and ignored, and
+    other resource options may be refused. This workspace's limits hold.
+  - Docker's images and containers are apart from Podman's. Those made with `docker`
+    before this workspace's image had Docker Engine are under `podman`, not `docker`.
+- Elsewhere `docker` is Podman, as `podman` is.
 - Memory, CPU and processes may be limited. Going over the memory limit ends the
   largest process.
 

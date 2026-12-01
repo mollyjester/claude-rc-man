@@ -234,8 +234,8 @@ does not work.
      against the checksum the file holds. Docker's package source and key stay in the image,
      so a workspace's own `apt-get update` reaches `download.docker.com` and an
      `apt-get upgrade` there can move Docker's packages past the pinned versions. Nothing in
-     the image starts Docker's daemon, and `docker` in a workspace is Podman (see
-     [Containers](workspaces.md#containers)). It is built from
+     the image starts Docker's daemon: the first `docker` command of a user in a workspace
+     starts theirs, rootless (see [Docker Engine](workspaces.md#docker-engine)). It is built from
      `installer/workspace/Containerfile`, named after that file's
      content, so that a changed file makes a new image and workspaces made
      before keep theirs (see [Git](git.md#images)), until they are rebuilt; rcman
@@ -304,6 +304,19 @@ Dockerfile steps and feature scripts. A container started in a workspace shares 
 workspace's network, and so its reach, or, started with
 `podman run --network=pasta`, has a network of its own inside the workspace's,
 with the same reach.
+
+Docker Engine in a workspace (see [Docker Engine](workspaces.md#docker-engine)) runs
+rootless, in namespaces made from the workspace's own ids: the workspace's container gains no
+capability, device or privilege for it, and no Docker socket of this machine's reaches a
+workspace. Its containers have networks of their own, compose's among them, inside the
+workspace's network and with the same reach, but for the workspace's loopback, which they do
+not reach. A port one of them publishes is bound on the workspace's own addresses alone, so
+nothing outside the workspace reaches it but through the workspace's forwarded ports. Docker's
+networks need the kernel's bridge, veth and netfilter modules, which this machine's kernel loads
+when a workspace first asks for them; they stay loaded until it restarts, and their code is then
+reachable from every user namespace on the machine. Keep the kernel up to date. Anonymous pulls
+from Docker Hub in workspaces count against the limit Docker Hub sets for this machine's address,
+which every workspace and the installer share.
 
 So that a container started in a workspace can have a `/proc` of its own, the
 workspace's `/proc` is not covered where Podman would otherwise cover it. The kernel

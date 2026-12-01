@@ -1,5 +1,6 @@
-# The record and the lock the tools' commands keep in STATE, a folder of root's alone, sourced by
-# them (podman, for its nest) as root once STATE is set. It uses the sourcer's B, STATE and say.
+# The record and the lock the tools' commands keep in STATE, a folder of its user's alone, sourced
+# by them: by podman, for root's nest, and by docker.sh, for each user's Docker daemon. It uses
+# the sourcer's B, STATE and say.
 # The variables it sets are me, inst and tries, the lock's, and, in its functions, s, p, t,
 # holder, n, left, who, pid, users, mounts and rest. lock counts its tries on from tries as it
 # finds it, so a sourcer that counts in tries itself sets it to 0 before it counts.

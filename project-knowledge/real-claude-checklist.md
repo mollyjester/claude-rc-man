@@ -184,7 +184,18 @@ runuser -u rcman -- env -i PATH=/usr/bin:/bin HOME=/var/lib/rcman \
     has been built and a nested `--network=pasta` run has worked in a workspace,
     `journalctl -k | grep 'apparmor="DENIED"'` prints nothing. Only a real machine shows
     this: a throwaway in a container of Docker Desktop has no AppArmor of Ubuntu's.
-22. **Removal, on a spare machine.** Follow
+22. **Docker Engine in a repository's own image.** A colleague clones a repository whose
+    devcontainer.json builds an image of its own with Docker Engine, `crun` and the rest as
+    [Docker Engine in an image of your own](../docs/devcontainer.md#docker-engine-in-an-image-of-your-own)
+    says, with a `remoteUser` who is not root (`vscode`, say) given subordinate ids among the
+    workspace's ids, and lists in `forwardPorts` a port its compose stack publishes on
+    `127.0.0.1`. In the workspace's **Terminal** tab, as that user, `docker version` names a
+    Docker Engine server, `docker compose up -d --wait` brings the stack up (pulling its
+    images from Docker Hub), and the port, opened by its owner from the **Ports** card,
+    answers. Close the Terminal tab and stop the Claude server: `docker ps` still lists the
+    stack. Stop and start the workspace: the first `docker` command starts the daemon again,
+    and the images are still listed.
+23. **Removal, on a spare machine.** Follow
     [Removing rcman](../docs/installation.md#removing-rcman): the commands that check that
     nothing is left print nothing, Caddy restarts and still serves its other sites, and
     the packages and the operator's accounts are as they were.

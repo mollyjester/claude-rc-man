@@ -1,11 +1,19 @@
-"""backend/rcman/podman/publish.sh: what the tools' podman and docker say of a port published in
-a workspace, where a container shares the workspace's network and publishing gives it nothing.
-It runs here as the wrapper runs it, sourced after the wrapper's own definitions by the static
-busybox's shell, with no PATH: it uses the shell's built-ins alone. Its lists of Podman's options
-are held here, by a parser, to Podman's help as recorded from the default image's Podman."""
+"""The tools' podman and docker (backend/rcman/podman), run by the static busybox's shell with no
+PATH, with the programs they run planted.
+
+publish.sh: what podman, and docker where it is Podman, say of a port published in a workspace,
+where a container shares the workspace's network and publishing gives it nothing. It runs here as
+the wrapper runs it, sourced after the wrapper's own definitions: it uses the shell's built-ins
+alone. Its lists of Podman's options are held here, by a parser, to Podman's help as recorded
+from the default image's Podman.
+
+docker.sh: docker where the image has Docker Engine, which runs Docker's CLI against the caller's
+own daemon, started first in RootlessKit. Its arguments to RootlessKit and dockerd are held here
+to their help as recorded from the default image's packages."""
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 import subprocess
@@ -17,9 +25,11 @@ from tests.hang_guard import HANG_GUARD
 REPO = Path(__file__).resolve().parent.parent
 PODMAN_SOURCES = REPO / "backend" / "rcman" / "podman"
 WRAPPER = PODMAN_SOURCES / "podman"
-# The wrapper's lines where it runs Podman's own, which there is: the image has none before it.
-NO_PODMAN = 'if [ ! -x "$PODMAN" ]; then\n'
+# The wrapper's line where it runs Docker Engine, which the image has: the first thing it does,
+# after its definitions alone. What runs Podman, and publish.sh, comes after it.
+DOCKER_BRANCH = 'if [ "$NAME" = docker ] && [ -x "$DOCKERD" ]; then\n'
 SOURCED = f'. "$HERE/{ins.PODMAN_PUBLISH}"\n'
+SOURCED_DOCKER = f'. "$HERE/{ins.PODMAN_DOCKER_SH}"\n'
 # The subcommands publish.sh reads, as Podman's help is asked for them.
 SUBCOMMANDS = (("run",), ("create",), ("container", "run"), ("container", "create"),
                ("pod", "create"))  # fmt: skip
@@ -35,12 +45,16 @@ def help_file(subcommand: tuple[str, ...]) -> str:
     return "-".join(subcommand) + ".txt"
 
 
+def definitions() -> str:
+    """The wrapper's own definitions: its text before it does anything."""
+    text = WRAPPER.read_text(encoding="utf-8")
+    return text[: text.index(DOCKER_BRANCH)]
+
+
 def explained(name: str, *args: str, then: str = "echo ran") -> subprocess.CompletedProcess:
     """publish.sh run as the wrapper ``name`` (podman or docker) runs it for ``args``: after the
     wrapper's definitions, with HERE the sources, and then ``then``, as what comes after it."""
-    text = WRAPPER.read_text(encoding="utf-8")
-    head = text[: text.index(NO_PODMAN)]
-    script = f"{head}HERE={shlex.quote(str(PODMAN_SOURCES))}\n{SOURCED}{then}\n"
+    script = f"{definitions()}HERE={shlex.quote(str(PODMAN_SOURCES))}\n{SOURCED}{then}\n"
     return subprocess.run(
         [str(ins.BUSYBOX), "sh", "-c", script, f"/opt/rcman/podman/bin/{name}", *args],
         capture_output=True, text=True, env={"PATH": "/nowhere"}, timeout=HANG_GUARD,
@@ -165,3 +179,131 @@ def test_an_option_the_wrapper_does_not_list_is_found():
     helps, global_help = recorded()
     planted = [helps[0] + "      --planted string   planted\n", *helps[1:]]
     assert option_problems(planted, global_help) == ["--planted takes a value, and is not listed"]
+
+
+# --- docker where the image has Docker Engine: docker.sh ----------------------------------------
+
+# The help of RootlessKit and of dockerd, recorded from the default image's packages, whose
+# versions are beside them.
+DOCKER_HELP = REPO / "tests" / "fakes" / "docker-help"
+# An option a help lists, by name: RootlessKit's (`--copy-up value`) and dockerd's
+# (`-H, --host list`).
+LISTED_OPTION = re.compile(r"^\s+(?:-\w, )?--([\w-]+)", re.MULTILINE)
+# What the daemon's environment is, whoever starts it, but for HOME, the caller's, and
+# XDG_RUNTIME_DIR, its state folder.
+DAEMON_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+
+def launcher(then: str) -> subprocess.CompletedProcess:
+    """docker.sh's definitions after the wrapper's, with HERE the sources and B the static
+    busybox, and then ``then``."""
+    script = (
+        f"{definitions()}B={ins.BUSYBOX}\nHERE={shlex.quote(str(PODMAN_SOURCES))}\n"
+        f"{SOURCED_DOCKER}{then}\n"
+    )
+    return subprocess.run(
+        [str(ins.BUSYBOX), "sh", "-c", script, "/opt/rcman/podman/bin/docker"],
+        capture_output=True, text=True, env={"PATH": "/nowhere"}, timeout=HANG_GUARD,
+    )  # fmt: skip
+
+
+def planted_engine(folder: Path) -> dict[str, Path]:
+    """Docker Engine's programs planted in ``folder``: a dockerd, a docker CLI that records the
+    DOCKER_HOST it is given and its arguments, and a rootlesskit that records its arguments and
+    environment and ends."""
+    programs = {
+        "dockerd": "exit 1",
+        "docker": f'printf "%s\\n" "$DOCKER_HOST" "$@" > {folder}/cli',
+        "rootlesskit": (
+            f"printf '%s\\0' \"$@\" > {folder}/rootlesskit.argv\n"
+            f"{ins.BUSYBOX} cat /proc/$$/environ > {folder}/rootlesskit.env"
+        ),
+    }
+    planted = {}
+    for name, body in programs.items():
+        planted[name] = folder / name
+        planted[name].write_text(f"#!{ins.BUSYBOX} sh\n{body}\n")
+        planted[name].chmod(0o755)
+    return planted
+
+
+def as_docker(folder: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProcess:
+    """The wrapper run as docker for ``args`` with ``env``, the Docker Engine planted in
+    ``folder`` its own, and the folder of other users' state folders ``folder`` too."""
+    planted = planted_engine(folder)
+    text = WRAPPER.read_text(encoding="utf-8")
+    cut = text.index(DOCKER_BRANCH)
+    rest = text[cut:]
+    assert SOURCED_DOCKER in rest
+    rest = rest.replace(SOURCED_DOCKER, f"{SOURCED_DOCKER}TMP={folder}\n", 1)
+    script = (
+        f"{text[:cut]}B={ins.BUSYBOX}\nHERE={shlex.quote(str(PODMAN_SOURCES))}\n"
+        f"DOCKERD={planted['dockerd']}\nDOCKER={planted['docker']}\n"
+        f"ROOTLESSKIT={planted['rootlesskit']}\n{rest}"
+    )
+    return subprocess.run(
+        [str(ins.BUSYBOX), "sh", "-c", script, "/opt/rcman/podman/bin/docker", *args],
+        capture_output=True, text=True, env=env, timeout=HANG_GUARD,
+    )  # fmt: skip
+
+
+def test_a_docker_host_the_caller_set_is_the_one_docker_uses_and_no_daemon_is_started(tmp_path):
+    env = {"PATH": "/nowhere", "HOME": str(tmp_path), "DOCKER_HOST": "unix:///elsewhere.sock"}
+    ran = as_docker(tmp_path, env, "ps", "-a")
+    assert ran.returncode == 0, ran
+    assert (tmp_path / "cli").read_text().split("\n") == ["unix:///elsewhere.sock", "ps", "-a", ""]
+    assert not (tmp_path / "rootlesskit.argv").exists()  # RootlessKit never ran
+
+
+def unlisted(options: list[str], help_text: str) -> list[str]:
+    """The names of ``options`` (``--name`` or ``--name=value``) that ``help_text`` does not
+    list."""
+    listed = set(LISTED_OPTION.findall(help_text))
+    return [o.split("=")[0] for o in options if o.split("=")[0].removeprefix("--") not in listed]
+
+
+def test_the_daemon_is_started_in_rootlesskit_with_rcmans_arguments_and_environment_alone(
+    tmp_path,
+):
+    home = tmp_path / "home"
+    home.mkdir()
+    env = {"PATH": "/nowhere", "HOME": str(home), "CALLERS": "own"}
+    as_docker(tmp_path, env, "version")
+    state = f"{tmp_path}/rcman-docker-{os.getuid()}"
+    data = f"{home}/.local/share/docker"
+    argv = (tmp_path / "rootlesskit.argv").read_text().split("\0")[:-1]
+    rootlesskit = [
+        f"--state-dir={state}/rk", "--net=pasta", "--mtu=65520", "--port-driver=implicit",
+        "--disable-host-loopback", "--copy-up=/etc", "--copy-up=/run", "--propagation=rslave",
+    ]  # fmt: skip
+    dockerd = [
+        f"--data-root={data}", f"--exec-root={state}/exec", f"--pidfile={state}/dockerd.pid",
+        f"--host=unix://{state}/docker.sock", "--add-runtime=crun=/usr/bin/crun",
+        "--default-runtime=crun",
+    ]  # fmt: skip
+    # RootlessKit runs a shell that clears what the copied-up /run holds of the caller's
+    # Docker, and then dockerd
+    assert argv[:10] == [*rootlesskit, str(ins.BUSYBOX), "sh"], argv
+    assert argv[10] == "-c" and "rm -f /run/docker /run/containerd /run/xtables.lock" in argv[11]
+    assert argv[12:] == [str(ins.BUSYBOX), str(tmp_path / "dockerd"), *dockerd], argv
+    environment = (tmp_path / "rootlesskit.env").read_text().split("\0")[:-1]
+    assert sorted(environment) == [f"HOME={home}", f"PATH={DAEMON_PATH}",
+                                   f"XDG_RUNTIME_DIR={state}"]  # fmt: skip
+    # every option given is one the recorded help lists; and one that is not is found
+    rootlesskit_help = (DOCKER_HELP / "rootlesskit.txt").read_text(encoding="utf-8")
+    dockerd_help = (DOCKER_HELP / "dockerd.txt").read_text(encoding="utf-8")
+    assert "--port-driver value" in rootlesskit_help and "--data-root string" in dockerd_help
+    assert unlisted([*argv[:8], "--planted=1"], rootlesskit_help) == ["--planted"]
+    assert unlisted(argv[:8], rootlesskit_help) == []
+    assert unlisted(argv[14:], dockerd_help) == []
+
+
+def test_roots_subordinate_ids_are_every_id_of_the_workspaces_maps_but_its_own(tmp_path):
+    maps, etc = tmp_path / "maps", tmp_path / "etc"
+    maps.mkdir()
+    etc.mkdir()
+    for name in ("uid_map", "gid_map"):
+        (maps / name).write_text("         0     100000      65536\n")
+    ran = launcher(f"ETC={etc}\nMAPS={maps}\nroot_subids")
+    assert ran.returncode == 0, ran
+    assert (etc / "subuid").read_text() == (etc / "subgid").read_text() == "root:1:65535\n"
