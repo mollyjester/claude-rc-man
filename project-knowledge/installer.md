@@ -287,9 +287,9 @@ back by `read_status`, which takes only a JSON object with exactly `FIELDS`:
   package of its one `apt-get install` (`docker-ce`, `docker-ce-cli`, `containerd.io`, the
   buildx and compose plugins and `docker-ce-rootless-extras`) is pinned with `=<version>`,
   which `tests/test_install.py` holds, with a planted twin of each. The install starts no
-  daemon, gives root no subordinate ids, and changes nothing the tools' `docker` runs: that
-  is Podman, as `PODMAN_BIN` comes before `/usr/bin` on the PATH (see
-  [runtime.md](runtime.md#containers-in-a-workspace)). Moving to another Docker release is a
+  daemon and gives root no subordinate ids: the tools' `docker`, as `PODMAN_BIN` comes before
+  `/usr/bin` on the PATH, starts a user's daemon on first use and derives root's subordinate
+  ids then (see [runtime.md](runtime.md#containers-in-a-workspace)). Moving to another Docker release is a
   change to those pins, and to the key's sha256 where Docker's key changes. Both images
   are built with `build_argv`'s arguments, which the container tests' fixtures build them
   with too: `--layers=false`, so that a build keeps no image of each step, which nothing

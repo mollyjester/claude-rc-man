@@ -300,7 +300,7 @@ this machine is on, as rcman's own account could. If that matters, keep such ser
 on loopback, or limit what rcman's account (`rcman`) may connect to with the
 machine's firewall. The builder of a repository's devcontainer.json has the same
 network as a workspace, and so the same reach, and it runs the repository's own
-Dockerfile steps and feature scripts. A container started in a workspace shares the
+Dockerfile steps and feature scripts. A container Podman starts in a workspace shares the
 workspace's network, and so its reach, or, started with
 `podman run --network=pasta`, has a network of its own inside the workspace's,
 with the same reach.
@@ -544,8 +544,8 @@ To upgrade, run `sudo ./install.sh` again from the dedicated clone: it pulls
 `main` and installs it; where you have turned it on, an administrator can do the
 same from rcman's web interface (see
 [Upgrading from the web interface](#upgrading-from-the-web-interface)). rcman restarts, which takes a moment; the workspaces and
-their servers keep running, since they live in rcman's Podman and not in
-`rcman.service`. Where the upgrade changes rcman's site block, the installer restarts Caddy
+their servers keep running, with the Docker daemons and containers in them, since they live in
+rcman's Podman and not in `rcman.service`. Where the upgrade changes rcman's site block, the installer restarts Caddy
 (see [Caddy](#caddy)), and every site of that Caddy stops for a moment. An upgrade that needs a range of subordinate ids rcman's account
 does not have yet is the one thing that would stop servers, and the installer
 refuses it while a container runs, with the commands to stop them (see step 4

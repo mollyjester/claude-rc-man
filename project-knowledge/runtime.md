@@ -87,7 +87,8 @@ conmon and the network helper with them, live in rcman's user manager, not in
   and is the user's, whatever folder the image sets and the user cannot enter;
 - `--cgroup-parent` the workspace's slice, unless `PodmanConfig.slices` is off, and
   `--pids-limit=-1`, so that the slice's limits are the only limits (see [Limits](#limits));
-- a tmpfs at `ROOT_PODMAN_STATE`, the container root's, for the record of root's Podman;
+- a tmpfs at `ROOT_PODMAN_STATE`, the container root's, for the record of root's Podman and
+  the state folder of root's Docker daemon;
 - the instructions for Claude, a file of the tools bound read-only at Claude Code's managed
   path (see [Workspace instructions](#workspace-instructions)), in `create` itself and not in
   `_mounts`, which the sign-in container shares;
@@ -224,8 +225,8 @@ what offers it, and an image with no `/usr/bin/podman` is said to have none.
   the journal when the profile in the tools is missing or is not the one `helpers/seccomp.py`
   derives from Podman's current default; it changes nothing. A missing one makes `create` fail,
   as Podman refuses a profile that is not there.
-- **What is accepted.** A nested container is no boundary inside the workspace, and shares its
-  network; what nested containers store counts against no limit, nor does what `/tmp` holds. A
+- **What is accepted.** A nested container is no boundary inside the workspace, and one of
+  Podman's shares its network; what nested containers store counts against no limit, nor does what `/tmp` holds. A
   workspace keeps the image and the container it was made with until it is rebuilt (see
   [Rebuilding](#rebuilding)), which makes its container again with all of this; rcman holds no
   other way to give one made without Podman, the `ROOT_PODMAN_STATE` tmpfs, `UNMASK_PROC`, the seccomp profile or
@@ -458,8 +459,9 @@ says is for colleagues in
 
 - **Containers.** `COMMON` says what is true in every workspace whichever engine `docker` is:
   `podman` is Podman, sharing the workspace's network; `docker` is Docker Engine where
-  `docker version` names a Docker Engine server or `/usr/bin/dockerd` is there (not
-  `docker info`, which shows a server for Podman too), and Podman elsewhere. `TOOLS` names
+  `docker version` names a Docker Engine server or `/usr/bin/dockerd`, `/usr/bin/docker` and
+  `/usr/bin/rootlesskit` are all there (not `docker info`, which shows a server for Podman too),
+  and elsewhere Podman, or the image's own `docker` where the image has no Podman. `TOOLS` names
   Docker Engine with Compose and buildx in the default image.
 - **The text.** Fragments in `backend/rcman/instructions/` (`instructions.COMMON` for every
   workspace, `GH` for one of the default image or of an image that carries `TOOLS_LABEL`,

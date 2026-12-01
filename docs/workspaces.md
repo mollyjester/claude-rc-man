@@ -398,8 +398,8 @@ A workspace made from the default image has two engines, each with storage of it
 are on the PATH of the workspace's terminal, of Claude and of what Claude runs, right after
 Claude's own folder and before the image's own programs. In a workspace whose image has no
 Docker Engine, `docker` is the same Podman as `podman`, and `docker compose` is not offered;
-in one whose image has no Podman, `podman` and `docker` run the image's own program of that
-name, the next one on the PATH, where it has one. As root, the workspace's own user in the default image, Podman runs in a user
+in one whose image has no Podman, `podman`, and `docker` where it is not Docker Engine, run the
+image's own program of that name, the next one on the PATH, where it has one. As root, the workspace's own user in the default image, Podman runs in a user
 and mount namespace the workspace makes for itself, so its mounts never reach what rcman runs
 there; a user who is not root runs it rootless. What it stores is in the workspace's volume.
 In an image of a repository's own, a user who is not root runs Podman when the image gives them
@@ -408,7 +408,7 @@ subordinate ids among the workspace's own ids (`/etc/subuid` and `/etc/subgid`) 
 (`setcap cap_setuid+ep` and `cap_setgid+ep`), as the default image does; a capability set
 while rcman builds the image holds in the workspace.
 
-- A container started in a workspace is no boundary inside it: it shares the workspace's
+- A container Podman starts in a workspace is no boundary inside it: it shares the workspace's
   network, and the workspace's user can reach whatever it holds. One started with
   `--network=pasta`, where the workspace's image has `passt`, as the default image does, has a
   network of its own inside the workspace's, which reaches what the workspace reaches.
@@ -432,7 +432,7 @@ while rcman builds the image holds in the workspace.
   [The Container card and rebuilding](#the-container-card-and-rebuilding)); an empty workspace,
   which cannot be rebuilt, gets one by a new workspace made in its place.
 - `podman` and `docker` say so where they cannot run: in a workspace whose image has no Podman
-  and no `podman` or `docker` of its own, and in one whose container was made without what
+  and no `podman` or `docker` of its own (nor, for `docker`, Docker Engine), and in one whose container was made without what
   Podman needs there. A workspace keeps the image and the container it was made with until it is
   rebuilt: rebuild it, with its `devcontainer.json` naming the default image or another image with
   Podman, or, for an empty workspace, make a new workspace in its place.
@@ -450,13 +450,16 @@ stacks, and Docker's own output.
   privileged, and no Docker socket of the machine's reaches it. Root's daemon uses subordinate
   ids that `docker` derives from the workspace's own ids, every one but root's, and writes to
   `/etc/subuid` and `/etc/subgid` where root has none there; they overlap the subordinate ids of
-  the workspace's other users.
+  the workspace's other users. As Podman's, Docker's containers are no boundary inside the
+  workspace: root in one is the user whose daemon runs it.
 - **Started on first use.** The first `docker` command of a user after the workspace starts
   starts that user's daemon, which takes a moment; nothing starts it when the workspace starts.
   It is no process of the terminal, server or command that started it, so closing the terminal
   or stopping the Claude server does not end it: it ends when the workspace is stopped, rebuilt
   or deleted, or the machine restarts.
-  Containers whose restart policy says so come back with the daemon.
+  Containers whose restart policy says so come back with the daemon. A `docker` run with
+  `DOCKER_HOST`, or a `DOCKER_CONTEXT` other than `default`, set uses the daemon it names and
+  starts none.
 - **Stopped cleanly.** A [Stop](#stopping-and-starting-a-workspace) or a
   [Rebuild](#the-container-card-and-rebuilding) of the workspace stops every user's daemon
   first, and Docker stops its containers as `docker stop` does, each sent its stop signal and
@@ -464,9 +467,9 @@ stacks, and Docker's own output.
   longer than Docker's default shutdown timeout: a longer `shutdown-timeout` set in a user's
   `daemon.json` is cut short, and what still runs ends with the container. The first `docker`
   command after the workspace is started or rebuilt starts the daemon again, with its images,
-  containers and volumes as they were. An upgrade of rcman stops no daemon. A `docker` run with
-  `DOCKER_HOST`, or a `DOCKER_CONTEXT` other than `default`, set uses the daemon it names and
-  starts none.
+  containers and volumes as they were. An upgrade of rcman stops no daemon. A restart of the
+  machine, or the workspace's deletion, ends Docker's containers without telling them to stop,
+  as a power cut would.
 - **Networks and ports.** Docker's containers get networks of their own, compose's among them,
   which reach what the workspace reaches but not its loopback. A port published with `-p`, such
   as `-p 127.0.0.1:5433:5432` or `-p 8077:8069`, is on all of the workspace's own addresses, so
@@ -495,7 +498,8 @@ stacks, and Docker's own output.
   capabilities; `crun`; and a container made since Docker Engine was supported, which a rebuild
   gives. With `dockerd` but no `rootlesskit` in the image, `docker` says that RootlessKit is
   needed (`docker-ce-rootless-extras`). An image of a repository's own gets Docker Engine as
-  [The image](devcontainer.md#docker-engine-in-an-image-of-your-own) says.
+  [Docker Engine in an image of your own](devcontainer.md#docker-engine-in-an-image-of-your-own)
+  says.
 - **An image without Docker Engine** after a rebuild leaves Docker's data in the volume. Root
   can remove it; another user's holds files of their subordinate ids, which they remove before
   the rebuild, with Docker or with `rootlesskit rm -rf` of the folder.
@@ -531,7 +535,8 @@ Every workspace's sessions are told:
   `docker build --secret` work, `--memory` is ignored and other resource options may be
   refused, and its images are apart from
   Podman's, with those made earlier with `docker` under `podman`; and that elsewhere `docker`
-  is Podman (see [Docker Engine](#docker-engine));
+  is Podman, or the image's own `docker` where the image has no Podman (see
+  [Docker Engine](#docker-engine));
 - that memory, CPU and processes may be limited.
 
 They are also told where the description of the environment that Claude Code's Remote Control

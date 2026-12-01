@@ -38,7 +38,8 @@ You are running in a container of your own, made for one person.
     other resource options may be refused. This workspace's limits hold.
   - Docker's images and containers are apart from Podman's. Those made with `docker`
     before this workspace's image had Docker Engine are under `podman`, not `docker`.
-- Elsewhere `docker` is Podman, as `podman` is.
+- Elsewhere `docker` is Podman, as `podman` is, or the image's own `docker` where the
+  image has no Podman.
 - Memory, CPU and processes may be limited. Going over the memory limit ends the
   largest process.
 

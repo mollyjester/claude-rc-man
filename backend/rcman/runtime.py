@@ -79,7 +79,8 @@ CLAUDE_MOUNT = "/opt/claude"  # the Claude Code store, read-only
 PODMAN_BIN = f"{TOOLS_MOUNT}/podman/bin"
 RUN_MOUNT = "/run/rcman"  # a tmpfs: the tmux socket and the channel's files
 # A tmpfs of the container's root alone, empty at every start: the record of root's Podman nest
-# (backend/rcman/podman/podman STATE), never the user's even where the ids are swapped.
+# (backend/rcman/podman/podman STATE) and the state folder of root's Docker daemon
+# (backend/rcman/podman/docker.sh), never the user's even where the ids are swapped.
 ROOT_PODMAN_STATE = "/run/rcman-podman"
 VOLUME_MOUNT = "/rcman"  # the workspace's volume
 # The workspace's temporary folder: an anonymous volume of its container, on rcman's disk and not
