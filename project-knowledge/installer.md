@@ -13,7 +13,7 @@ the installer's.
 | `installer/upgrade.py` | The wrapper of the upgrade from the web interface, installed as `/opt/rcman/bin/rcman-upgrade` and run by `rcman-upgrade.service` (see [Upgrading from the web interface](#upgrading-from-the-web-interface)); the standard library only. Its checks of the clone and its owner are the installer's too |
 | `installer/install.py` | Everything else, using the standard library and the clone's `helpers/rules.py`, whose rules' sentences explain a refused setting; run with the system interpreter in isolated mode and UTF-8 mode, it writes no bytecode into the clone and takes the clone off its path once it has imported the rules |
 | `installer/templates/` | The files it writes, with `@NAME@` placeholders: the app's environment, rcman's secret key (`secret.env`, `SECRET_ENV`, 0600 root:root, rendered in `ETC` as `configure` finds it, and loaded by `rcman.service` with an `EnvironmentFile=` without `-`, so a missing file keeps rcman from starting; `rcman.env`, which `rcman-proxy`'s group reads, is no place for it), oauth2-proxy's configuration, the two services, the Caddy site block, and the upgrade's two units. A test keeps `TEMPLATES` and the directory equal. Besides the settings, `render` fills in what the installer found out, which `found_out` returns: rcman's uid (`APP_UID`), the default image's name (`WORKSPACE_IMAGE`), the builder image's (`BUILDER_IMAGE`, written as `RCMAN_BUILDER_IMAGE`) and whether the upgrade from the web interface is on (`WEB_UPGRADE_ENABLED`, `true` or `false`, written as `RCMAN_WEB_UPGRADE`); and the wrapper's environment (`UPGRADE_ENVIRONMENT`, from `upgrade.ENVIRONMENT` by `unit_environment`) |
-| `installer/workspace/Containerfile` | The default workspace image, built with rcman's own Podman: git, `gh`, Podman with crun, catatonit, `passt` and `uidmap` (its `newuidmap` and `newgidmap` given file capabilities in place of setuid, see [runtime.md](runtime.md#containers-in-a-workspace)), what Claude Code and rcman need, and the tools a repository's own setup commonly runs ([installation.md](../docs/installation.md#what-the-installer-does) lists them for administrators), from Ubuntu's packages, unpinned, all on one line, which `tests/test_install.py` holds. Its label, `helpers/instructions.py` `TOOLS_LABEL` set to `1`, outside rcman's own `rcman.*` labels, says an image is it or is built from it, and so has its tools (see [runtime.md](runtime.md#workspace-instructions)) |
+| `installer/workspace/Containerfile` | The default workspace image, built with rcman's own Podman: git, `gh`, Podman with crun, catatonit, `passt` and `uidmap` (its `newuidmap` and `newgidmap` given file capabilities in place of setuid, see [runtime.md](runtime.md#containers-in-a-workspace)), `iproute2`, what Claude Code and rcman need, and the tools a repository's own setup commonly runs ([installation.md](../docs/installation.md#what-the-installer-does) lists them for administrators), from Ubuntu's packages, unpinned; then Docker Engine from Docker's own repository (see [What workspaces are made of](#what-workspaces-are-made-of)). Each `apt-get install` keeps its packages on one line, which `tests/test_install.py` holds. Its label, `helpers/instructions.py` `TOOLS_LABEL` set to `1`, outside rcman's own `rcman.*` labels, says an image is it or is built from it, and so has its tools (see [runtime.md](runtime.md#workspace-instructions)) |
 | `installer/builder/` | The devcontainer builder image's build context: its `Containerfile`, the Podman configuration it carries (`containers.conf`, `storage.conf`), and `package.json` with `package-lock.json`, which pin the Dev Containers CLI by integrity |
 
 The pinned versions are `UV_VERSION`, `OAUTH2_PROXY_VERSION`, and those of the tools it
@@ -274,7 +274,20 @@ back by `read_status`, which takes only a JSON object with exactly `FIELDS`:
 - **The default image** (`ensure_image`): built from `CONTAINERFILE`, in the build context
   `image_context` makes, which the container tests build it from too, unless
   Podman has it, named after the file's content (`workspace_image`), so that a
-  changed file makes a new image, and the old one stays the workspaces' it is. Both images
+  changed file makes a new image, and the old one stays the workspaces' it is. Ubuntu's
+  packages include `iproute2`, whose `ip` RootlessKit runs in its network namespace, and
+  `libcap2-bin`, whose `setcap` gives `newuidmap` and `newgidmap` their capabilities and which
+  `iproute2` depends on. A second `RUN` installs Docker Engine from Docker's own apt
+  repository: the key is fetched
+  from `download.docker.com` and checked with `sha256sum -c` against the sha256 written in
+  the file before the deb822 source for the release names it (`Signed-By:`), and every
+  package of its one `apt-get install` (`docker-ce`, `docker-ce-cli`, `containerd.io`, the
+  buildx and compose plugins and `docker-ce-rootless-extras`) is pinned with `=<version>`,
+  which `tests/test_install.py` holds, with a planted twin of each. The install starts no
+  daemon, gives root no subordinate ids, and changes nothing the tools' `docker` runs: that
+  is Podman, as `PODMAN_BIN` comes before `/usr/bin` on the PATH (see
+  [runtime.md](runtime.md#containers-in-a-workspace)). Moving to another Docker release is a
+  change to those pins, and to the key's sha256 where Docker's key changes. Both images
   are built with `build_argv`'s arguments, which the container tests' fixtures build them
   with too: `--layers=false`, so that a build keeps no image of each step, which nothing
   names. Nothing is removed after a build, which would race the running service.
@@ -464,7 +477,8 @@ health check through Caddy; the stubbed installation runs no Caddy.
   clone and the place of its steps. Its guards each have a planted twin: the guide's options and
   its removal section, root's reach into rcman's paths, no command run as rcman opening a
   descriptor by its path, the commands that change accounts and run as one named in one place,
-  no downloader of the installer's own, the default image's packages on one line, the base
+  no downloader of the installer's own, the default image's packages on one line for each
+  `apt-get install`, Docker Engine's packages pinned and its key checked first, the base
   images pinned by digest, the toolchain's checksums keyed by their version, every template
   used, every rendered setting one of rcman's settings, and the wrappers' folder. It holds the
   lock too: `check_lock` taking it, and `install.sh` itself, run from a scratch clone with
