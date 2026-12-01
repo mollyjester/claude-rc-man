@@ -24,3 +24,16 @@ def test_every_workspace_is_told_how_its_forwarded_ports_are_reached_and_where_t
         assert "127.0.0.1" in flat and "0.0.0.0" in flat and "IPv6" in flat
         assert "`-p`, `--publish` and `-P` publish nothing" in flat
         assert "No port of this workspace can be reached" not in flat  # forwarded ports can be
+        # podman is Podman, and docker is Docker Engine where the image has it
+        assert "Containers started with `podman` share this workspace's network" in flat
+        assert "`docker version` names a Docker Engine server, or `/usr/bin/dockerd`," in flat
+        assert "`/usr/bin/rootlesskit` are all there" in flat
+        assert "published with `-p` is on this workspace's own addresses" in flat
+        assert "Privileged ports cannot be published" in flat
+        assert "cannot reach this workspace's own `localhost`" in flat
+        assert "`docker compose` and `docker build --secret` work" in flat
+        assert "`--memory` is accepted and ignored" in flat
+        assert "under `podman`, not `docker`" in flat
+        assert "`docker compose` isn't available" not in flat  # it is, with Docker Engine
+        if told.TOOLS in told.FILES[name]:
+            assert "Docker Engine, with Compose and buildx" in flat

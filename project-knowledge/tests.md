@@ -85,7 +85,15 @@ removes its pidfile while a process of the group that started it lives on.
 The tools' `podman` and `docker` wrapper's reading of a published port,
 `backend/rcman/podman/publish.sh`, is tested on the host by `tests/test_podman_wrapper.py`,
 sourced as the wrapper sources it, by the static busybox's shell; its lists of Podman's options
-are held there to the help recorded in `tests/fakes/podman-help/`.
+are held there to the help recorded in `tests/fakes/podman-help/`. So is `docker` where the
+image has Docker Engine, `backend/rcman/podman/docker.sh`, with its programs planted
+(`dockerd`, a `docker` that records what it is given, a `rootlesskit` that records its argv and
+environment and ends): a `DOCKER_HOST` the caller set reaching Docker's CLI with no daemon
+started; the daemon started in RootlessKit with exactly rcman's arguments and fixed environment,
+each option held to the help recorded in `tests/fakes/docker-help/` (with a planted unknown
+option found); and root's subordinate ids derived from planted maps. `tests/test_runtime.py`
+holds the data roots and state folders docker.sh chooses to `DOCKER_ROOT_DATA` and
+`ROOT_PODMAN_STATE`, inside the Files tab's hidden folders.
 
 Limits (see [runtime.md](runtime.md#limits)) are tested on the host runtime and a stand-in for
 `systemctl`, which records what it is asked: `tests/test_limits.py` the pure module `limits.py`
@@ -802,7 +810,9 @@ workspace of rcman's has both); the network, for the first run and the first aft
 file, a tool's pinned source or a lockfile changes, which fill the cache (below), and for the
 builder test's own pull of its base image: the default image's build reaches
 `download.docker.com` too, for Docker Engine's key and packages, and a machine that cannot
-reach it fails that build rather than skipping it; and a `/tmp` that is not overlay, since the
+reach it fails that build rather than skipping it; the kernel modules Docker's networks need
+(bridge, veth and netfilter's), which a machine's kernel loads when a workspace first asks
+for them, and without which the Docker Engine module fails rather than skipping; and a `/tmp` that is not overlay, since the
 engine's storage is native overlay (`driver="overlay"`, no mount program) in a folder under
 `/tmp`, and overlay over overlayfs is refused. A workspace of rcman's has its own `/tmp`, a
 volume off its overlay root ([runtime.md](runtime.md#the-runtime)); the repository's
@@ -878,6 +888,13 @@ nothing else (no variants, refusals, edge cases or timing).
 - `tests/container/test_nest_in_podman.py`: a container running inside a workspace, whose
   default image has Docker Engine's `dockerd`, `docker` and `rootlesskit`, and the `ip`
   RootlessKit runs.
+- `tests/container/test_docker_in_podman.py`: Docker Engine in a workspace of the default image
+  on the product's own network, `NETWORK`, with nothing from a registry. As root: an image made
+  with `docker import` of a busybox root, a BuildKit build `FROM scratch` with `--secret`, a
+  compose stack whose web service waits for the other's health check and publishes a port on
+  `127.0.0.1` answered at the workspace's own loopback, and `docker builder prune`. And a user who
+  is not root, with subordinate ids written as the nest's test writes them, running a container
+  on a daemon of their own.
 - `tests/container/test_terminal_in_podman.py`: what is typed reaching the Terminal tab's shell and
   coming back.
 - `tests/container/test_forward_in_podman.py`: one payload through the relay both ways, then its
@@ -933,7 +950,7 @@ snapshot is removed when the session ends.
 | Path | Contents |
 |---|---|
 | `tests/` | The test suite; `tests/test_<name>.py` tests the module `<name>.py`, wherever it is, `tests/` included, where there is one |
-| `tests/fakes/` | The fake `claude`, its fixtures and the screens observed on a live server — see [fake-claude.md](fake-claude.md); Podman's default seccomp profile as recorded (`podman-seccomp.json`), which `tests/test_seccomp.py` derives the workspaces' profile from; Podman's help for the subcommands `publish.sh` reads and for its global options, recorded from the default image's Podman (`podman-help/`), which `tests/test_podman_wrapper.py` holds the wrapper's lists to; and what the monitor reads of Podman, recorded from Podman on the tests' engine (`podman-monitor/`: `system df -v` with one workspace and with two, `container inspect`, `podman info` and `system df --format json`'s summary), which `tests/test_monitor.py` reads; `podman images -a --format json` of a plain build's leaf, its nameless step image and its base, recorded from Podman on the tests' engine (`podman-images/images-a.json`), which `tests/test_runtime.py` reads, these and the seccomp profile copies of one point in time, recorded again when the product starts failing against real Podman; and Ubuntu's own `/etc/caddy/Caddyfile`, the caddy package's conffile (`ubuntu-Caddyfile`), which `tests/test_install.py` edits with the installer's `edit_caddyfile` and holds to the package's md5 |
+| `tests/fakes/` | The fake `claude`, its fixtures and the screens observed on a live server — see [fake-claude.md](fake-claude.md); Podman's default seccomp profile as recorded (`podman-seccomp.json`), which `tests/test_seccomp.py` derives the workspaces' profile from; Podman's help for the subcommands `publish.sh` reads and for its global options, recorded from the default image's Podman (`podman-help/`), which `tests/test_podman_wrapper.py` holds the wrapper's lists to; RootlessKit's and dockerd's help, recorded from the default image's Docker Engine packages, with their versions beside them (`docker-help/`), which `tests/test_podman_wrapper.py` holds `docker.sh`'s arguments to; and what the monitor reads of Podman, recorded from Podman on the tests' engine (`podman-monitor/`: `system df -v` with one workspace and with two, `container inspect`, `podman info` and `system df --format json`'s summary), which `tests/test_monitor.py` reads; `podman images -a --format json` of a plain build's leaf, its nameless step image and its base, recorded from Podman on the tests' engine (`podman-images/images-a.json`), which `tests/test_runtime.py` reads, these and the seccomp profile copies of one point in time, recorded again when the product starts failing against real Podman; and Ubuntu's own `/etc/caddy/Caddyfile`, the caddy package's conffile (`ubuntu-Caddyfile`), which `tests/test_install.py` edits with the installer's `edit_caddyfile` and holds to the package's md5 |
 | `helpers/` | What the backend shares with the installer and the fake `claude`, the standard library only: the rules values are refused by, what Claude's screens mean, running git, Claude Code's releases and their checked download (`claude_release.py`), and the checks a Claude Code version is held to with the canary program that runs them (`claude_checks.py`, `claude_canary.py`) |
 | `backend/` | The FastAPI application — see [backend.md](backend.md) |
 | `frontend/` | The React application, its component tests and the screenshot capture — see [frontend.md](frontend.md) |

@@ -47,7 +47,8 @@ class Settings(BaseSettings):
     tools_dir: Path = Field(
         Path("/opt/rcman/tools"),
         description="The static tools mounted read-only into every workspace: tmux, bsdtar, "
-        "busybox, terminfo, the podman and docker wrappers with their configuration, the "
+        "busybox, terminfo, the podman and docker wrappers with their configuration and Docker "
+        "Engine's launcher, the "
         "workspaces' seccomp profile, and the instructions for Claude bound at Claude Code's "
         "managed CLAUDE.md.",
     )

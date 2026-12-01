@@ -14,8 +14,8 @@ FROM docker.io/library/ubuntu:26.04@sha256:065aa8626841f16057b78b027b464cd59c4fa
 # Docker itself (BuildKit's secrets, compose, Docker's own output), which Podman does not stand
 # in for; RootlessKit runs iproute2's ip in its network namespace. Docker's packages come from
 # Docker's own repository, each pinned, and its key is checked against the sha256 below before
-# apt trusts it. Installing it starts no daemon, and the tools' docker, ahead of /usr/bin on
-# the PATH, is Podman. Each install below keeps its packages on one line.
+# apt trusts it. Installing it starts no daemon: the tools' docker, ahead of /usr/bin on the
+# PATH, starts a user's own on first use. Each install below keeps its packages on one line.
 RUN apt-get update -qq \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
       git ca-certificates curl python3 python3-venv make tar xz-utils zip unzip gh podman crun catatonit uidmap libcap2-bin passt iproute2 \

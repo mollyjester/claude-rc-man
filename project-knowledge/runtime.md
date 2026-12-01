@@ -134,15 +134,20 @@ What a colleague is told of it is [the workspaces guide](../docs/workspaces.md#c
 The tools hold `podman` and `docker` (`backend/rcman/podman/podman`, `docker` a link to it) in
 their folder `podman/bin`, with the configuration beside them (`containers.conf`,
 `storage.conf`, `registries.conf`, from `backend/rcman/podman/`) and the scripts the
-wrapper sources, `publish.sh` (`PODMAN_PUBLISH`) and `state.sh` (`PODMAN_STATE_SH`), which holds
-the record's reader and the lock below; the installer writes them
+wrapper sources, `publish.sh` (`PODMAN_PUBLISH`), `state.sh` (`PODMAN_STATE_SH`), which holds
+the record's reader and the lock below, and `docker.sh` (`PODMAN_DOCKER_SH`), Docker Engine's
+launcher; the installer writes them, the sourced ones before the wrapper
 (`ensure_podman_tools`, see [installer.md](installer.md)); the folder holds `PODMAN_COMMANDS`
 and nothing else, which a test holds it to, since it is `PODMAN_BIN` on every workspace's PATH,
 right after Claude's folder (`PODMAN_LAYOUT.path` and `path_prefix`, so a plan's PATH keeps it
 first too), before the image's own programs, git among them. The default image holds Podman,
-crun, catatonit and passt, and Docker Engine's packages too, whose `/usr/bin/docker` the
-wrapper never reaches: it looks only for `/usr/bin/podman`. `compose` is refused, and an image
-with no `/usr/bin/podman` is said to have none.
+crun, catatonit and passt, and Docker Engine's packages with iproute2. Called as `docker` where
+the image has `DOCKERD`, `DOCKER` and `ROOTLESSKIT` (`/usr/bin/dockerd`, `/usr/bin/docker`,
+`/usr/bin/rootlesskit`), the wrapper's first act is the Docker branch below, before it looks
+for `/usr/bin/podman`, since an image of a repository's own may have Docker Engine and no
+Podman; with `dockerd` and no `rootlesskit` it says RootlessKit is needed and exits 125.
+Otherwise, and as `podman` always, Podman runs: `compose` is refused, naming Docker Engine as
+what offers it, and an image with no `/usr/bin/podman` is said to have none.
 
 - **A published port.** Where the image's Podman runs, `publish.sh` reads the arguments of `run`,
   `create`, `container run|create` and `pod create` by the rules of Podman's option parser that
@@ -231,6 +236,61 @@ with no `/usr/bin/podman` is said to have none.
   own `docker`, say), and says there is no Podman where there is none.
 - **A server that ran across an upgrade of rcman** keeps the PATH it was started with, without
   the wrappers, until it is stopped and started again.
+- **Docker Engine** (`docker.sh`, `docker_engine`), what colleagues are told of it being
+  [the workspaces guide](../docs/workspaces.md#docker-engine):
+  - **DOCKER_HOST.** One the caller set, non-empty, or a `DOCKER_CONTEXT` but `default`, names the daemon
+    used: the wrapper runs Docker's CLI at once, before it looks for RootlessKit, and docker.sh
+    does the same, and nothing is started. Otherwise the launcher sets it to the socket of the caller's
+    own daemon, started first where none runs, and execs `/usr/bin/docker`.
+  - **The state folder** holds the record, the lock, RootlessKit's state (`rk`), dockerd's
+    exec root and pidfile, and the socket. Root's is `ROOT_PODMAN_STATE/docker`, under the
+    same checks as the nest's `STATE` (a mount point, root's alone); another user's is
+    `/tmp/rcman-docker-<uid>`, made by them, which must be a real folder of theirs that no one
+    else has any access to, and which outlives a Stop and Start, as `/tmp` does.
+  - **The data root** is root's `DOCKER_ROOT_DATA`, beside root's Podman storage in
+    `CONTAINERS`, and another user's Docker's rootless default under their `HOME`: both in the
+    volume's folders `Layout.hidden` names, never in the work folder, which
+    `tests/test_runtime.py` holds. dockerd's log, `rcman-dockerd.log`, is there, emptied at
+    each start.
+  - **The record** is RootlessKit's parent's `<pid>.<start>`, written by the starter itself
+    before its `exec`, which every exec after keeps, never a `$!` from a subshell. It is taken
+    while that process runs with that start time and is named `rootlesskit`; no namespace inode
+    is part of it, since a workspace's root cannot read another user's `/proc/<pid>/ns`.
+    SIGTERM to that process ends Docker cleanly.
+  - **The start**, on first use alone, under `state.sh`'s lock with a limit and words of its
+    own (`DOCKER_LOCK_TRIES`, outlasting the starter's wait): with no live record, the stale
+    pidfile, socket, `rk`, exec root and record are cleared (pids start low again after a Stop
+    and Start, and a stale containerd pidfile in the exec root would keep dockerd from starting
+    containerd).
+    For root, subordinate ids are derived from `/proc/self/uid_map` and `gid_map`, every id the
+    workspace maps but root's own, and appended to `/etc/subuid` and `/etc/subgid` only where
+    root has no line: RootlessKit as root fails without them. They overlap the other users'
+    subordinate ids, which is harmless: they are ids of the same workspace. The starter runs
+    in a session of its own (busybox `setsid` in a background subshell, which ends at once: a
+    double fork to the container's init, since busybox's `setsid` has no `-f`), so no process
+    group or terminal of its caller ends it. It runs RootlessKit with a fixed environment
+    (`PATH`, the caller's `HOME`, `XDG_RUNTIME_DIR` the state folder) and the flags
+    `--net=pasta --mtu=65520 --port-driver=implicit --disable-host-loopback --copy-up=/etc
+    --copy-up=/run --propagation=rslave`, and in it a shell that removes the copied-up
+    `/run/docker`, `/run/containerd` and `/run/xtables.lock` and runs dockerd with
+    `--data-root`, `--exec-root`, `--pidfile`, `--host` and
+    `--add-runtime=crun=/usr/bin/crun --default-runtime=crun`. crun, because runc cannot
+    mount a fresh sysfs where Podman covers part of the workspace's (`/sys/firmware`); RootlessKit
+    refuses pasta with any port driver but `implicit`, which binds a published port on all of the
+    workspace's addresses. The flags are held to the help recorded from the default image's
+    packages (`tests/fakes/docker-help/`) by `tests/test_podman_wrapper.py`.
+  - **Readiness.** The launcher waits for the socket, which dockerd makes before it has
+    started, and then for the log's `API listen on`, which it writes once it has, or, where a
+    user's own log level leaves that line out, for `docker version` against the socket to
+    answer within `DOCKER_ASK_SECONDS`, an ask that counts as the looks its wait would take
+    (`DOCKER_ASK_LOOKS`); it looks again and again, for
+    `DOCKER_READY_TRIES` looks at most, and gives up at once when the record names a process
+    that has ended. A daemon that does not come up is ended, and `docker` prints the log's
+    last lines and what it needs, and exits 125.
+  - **What is accepted.** No daemon is started at a container's start, a Start or a restore;
+    the tools an upgrade rewrites are never read again by a daemon that runs, so an upgrade
+    of rcman stops no workspace and no Docker. A Stop or a reboot ends the daemon with its
+    container.
 
 ### Limits
 
@@ -373,6 +433,11 @@ replaces a file an image has there; the image's other files in that folder stay.
 says is for colleagues in
 [the workspaces guide](../docs/workspaces.md#what-claude-is-told-in-a-workspace).
 
+- **Containers.** `COMMON` says what is true in every workspace whichever engine `docker` is:
+  `podman` is Podman, sharing the workspace's network; `docker` is Docker Engine where
+  `docker version` names a Docker Engine server or `/usr/bin/dockerd` is there (not
+  `docker info`, which shows a server for Podman too), and Podman elsewhere. `TOOLS` names
+  Docker Engine with Compose and buildx in the default image.
 - **The text.** Fragments in `backend/rcman/instructions/` (`instructions.COMMON` for every
   workspace, `GH` for one of the default image or of an image that carries `TOOLS_LABEL`,
   `TOOLS` for one of an image that carries it) make the files `instructions.FILES`, each its

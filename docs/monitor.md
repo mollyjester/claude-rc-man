@@ -66,7 +66,8 @@ or stopped.
   filesystems. It costs little.
 - **Disk** asks Podman once for the size of every container and volume, and once
   for which volume is at each workspace's `/tmp`. Podman walks every file of every
-  volume to answer, so it costs more the more files there are, and runs less often.
+  volume to answer, so it costs more the more files there are, and runs less often:
+  the layers of Docker Engine's and Podman's images in a workspace's volume are walked too.
   With **Storage** collected, it also asks Podman once for its summary of the disk
   it uses, the images' size among it, and adds up the files of the Claude Code
   versions; Podman walks every file of every volume for that summary too, so the
@@ -111,8 +112,9 @@ How often each round runs, and which of **Host**, **People**, **Containers** and
 
 ## What it does not cover
 
-- containers that run inside a workspace, which count in their workspace's CPU,
-  memory and processes but not in its disk;
+- containers that run inside a workspace, Podman's and Docker Engine's, as rows of their own:
+  their CPU, memory and processes, Docker's daemons among them, count in their workspace's, and
+  what they store in its volume or its `/tmp` counts in its disk;
 - rcman's other containers: sign-in containers, builders and the check of a
   Claude Code version;
 - images, and the volume that holds a person's Claude sign-in and git folder, in a

@@ -98,6 +98,10 @@ WORK, CONFIG, HOME = "work", "claude", "home"
 # The folder of the volume that holds the storage of the Podman a workspace runs: the graphroot
 # of backend/rcman/podman/storage.conf.
 CONTAINERS = "containers"
+# Root's Docker Engine data root in a workspace, beside root's Podman storage in CONTAINERS
+# (backend/rcman/podman/docker.sh DOCKER_ROOT_DATA); another user's is Docker's rootless default
+# under their HOME. Neither is listed in the Files tab, nor in the work folder.
+DOCKER_ROOT_DATA = f"{VOLUME_MOUNT}/{CONTAINERS}/docker"
 # Claude Code's credentials file, in its configuration folder: a person's sign-in.
 CREDENTIALS = ".credentials.json"
 SIGNED_IN, NOT_SIGNED_IN_EMPTY, NOT_SIGNED_IN_UNREADABLE = "signed_in", "empty", "unreadable"

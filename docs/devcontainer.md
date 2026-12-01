@@ -271,6 +271,32 @@ named one is, and the workspace keeps the image it was made from until it is reb
   `image`: either would name an image that is not a registry's, and may be another
   person's.
 
+### Docker Engine in an image of your own
+
+`docker` in a workspace runs Docker Engine where the image has `/usr/bin/dockerd`,
+`/usr/bin/docker` and `/usr/bin/rootlesskit` (see
+[Docker Engine](workspaces.md#docker-engine)), as the default image has; elsewhere it is
+Podman, or the image's own `docker` where the image has no Podman. An image of a repository's
+own gets Docker Engine by installing, in its Dockerfile, from Docker's own package repository
+as Docker's instructions for the image's distribution say:
+
+- `docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin`,
+  `docker-compose-plugin` and `docker-ce-rootless-extras`, which holds RootlessKit;
+- `crun`, which Docker's containers run with in a workspace, `passt`, whose `pasta` is the
+  network RootlessKit makes, `iproute2`, and `uidmap`, for `newuidmap` and `newgidmap`;
+- `newuidmap` and `newgidmap` given the one capability each needs in place of setuid
+  (`chmod u-s`, then `setcap cap_setuid+ep /usr/bin/newuidmap` and
+  `setcap cap_setgid+ep /usr/bin/newgidmap`), as the default image's
+  `installer/workspace/Containerfile` does;
+- for a user who is not root, as the image's `remoteUser` may be: subordinate ids among the
+  workspace's own ids in `/etc/subuid` and `/etc/subgid`, every id but root's and the user's
+  own. Root needs none written: `docker` derives root's from the workspace itself.
+
+Installing the packages starts no daemon in the image; the first `docker` command in the
+workspace starts one. The `docker-in-docker` feature is refused (see
+[Building an image](#building-an-image)): it asks for `privileged`, `mounts` and an
+entrypoint, and its daemon is not rootless.
+
 ## Building an image
 
 A file with `build`, or with `dockerFile` (its older form), describes an image to build; one
@@ -314,7 +340,9 @@ with no more than a workspace has. Which CLI and Node the builder image holds is
   a feature asks of its container is read from the image's `devcontainer.metadata` label
   once the build is done, and held to the policy above before the image is copied out: a
   feature that asks for `privileged`, `capAdd`, `securityOpt`, `mounts` or an `entrypoint` is
-  refused, naming the feature. The feature's `containerEnv` is not in the label; the build
+  refused, naming the feature: the `docker-in-docker` feature is refused so, and an image
+  gets Docker Engine as [Docker Engine in an image of your own](#docker-engine-in-an-image-of-your-own)
+  says instead. The feature's `containerEnv` is not in the label; the build
   bakes it into the image's environment, from which the plan takes it.
 - **The network and registries.** A build reaches the network the way a workspace does: the
   base image, a Dockerfile's `RUN` steps and features are fetched from registries and

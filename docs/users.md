@@ -125,7 +125,10 @@ value, or `none` for no limit; an option left out leaves that limit as it is.
   workspace has now and below what is in use, which can follow a restart where a
   limit could not be applied. There is no way to force it: to relieve a runaway,
   stop the servers first.
-- What is limited. Workspaces and the builder. Signing in, signing out and
+- What is limited. Workspaces and the builder. What runs inside a workspace is the
+  workspace's: the containers Podman and Docker Engine run there, and Docker's daemons, count
+  against its limits; what Docker's own resource options do there is in
+  [Docker Engine](workspaces.md#docker-engine). Signing in, signing out and
   the housekeeping of rcman, and the check of a Claude Code version, are not, so
   a full limit never stops anyone signing out. Disk and I/O cannot be limited.
   The network helper of each workspace is outside every limit. Where no limit
