@@ -9,13 +9,17 @@ from the default image's Podman.
 
 docker.sh: docker where the image has Docker Engine, which runs Docker's CLI against the caller's
 own daemon, started first in RootlessKit. Its arguments to RootlessKit and dockerd are held here
-to their help as recorded from the default image's packages."""
+to their help as recorded from the default image's packages.
+
+daemons.sh: what rcman runs as a workspace's root before it stops or discards the container,
+which ends each user's Docker daemon its record names."""
 
 from __future__ import annotations
 
 import os
 import re
 import shlex
+import signal
 import subprocess
 from pathlib import Path
 
@@ -296,6 +300,45 @@ def test_the_daemon_is_started_in_rootlesskit_with_rcmans_arguments_and_environm
     assert unlisted([*argv[:8], "--planted=1"], rootlesskit_help) == ["--planted"]
     assert unlisted(argv[:8], rootlesskit_help) == []
     assert unlisted(argv[14:], dockerd_help) == []
+
+
+def daemons(folder: Path, *args: str) -> subprocess.CompletedProcess:
+    """daemons.sh with ``args`` as rcman runs it, by the busybox's shell, with HERE the sources,
+    B the static busybox, root's STATE a folder that is not there and the folder of other users'
+    state folders ``folder``."""
+    text = (PODMAN_SOURCES / ins.PODMAN_DAEMONS_SH).read_text(encoding="utf-8")
+    assert SOURCED_DOCKER in text
+    script = text.replace(
+        SOURCED_DOCKER,
+        f"B={ins.BUSYBOX}\nHERE={shlex.quote(str(PODMAN_SOURCES))}\nSTATE={folder}/root\n"
+        f"{SOURCED_DOCKER}TMP={folder}\n",
+        1,
+    )
+    return subprocess.run(
+        [str(ins.BUSYBOX), "sh", "-c", script, ins.PODMAN_DAEMONS_SH, *args],
+        capture_output=True, text=True, env={"PATH": "/nowhere"}, timeout=HANG_GUARD,
+    )  # fmt: skip
+
+
+def test_a_stop_signals_the_live_daemon_a_users_record_names_and_waits_for_it(tmp_path):
+    """The record names a process that runs with its start time and is called rootlesskit: the
+    busybox's sleep, run through a link of that name, which names the process, with sleep its
+    argv[0], which names the applet. It is sent SIGTERM, and the stop ends once it has."""
+    rootlesskit = tmp_path / "rootlesskit"
+    rootlesskit.symlink_to(ins.BUSYBOX)
+    child = subprocess.Popen(["sleep", "infinity"], executable=str(rootlesskit))
+    try:
+        stat = Path(f"/proc/{child.pid}/stat").read_text()
+        start = stat.rsplit(") ", 1)[1].split()[19]
+        state = tmp_path / f"rcman-docker-{os.getuid()}"
+        state.mkdir(mode=0o700)
+        (state / "rootlesskit").write_text(f"{child.pid}.{start}\n")
+        ran = daemons(tmp_path, "stop")
+        assert ran.returncode == 0, ran
+        assert child.wait(timeout=HANG_GUARD) == -signal.SIGTERM
+    finally:
+        child.kill()
+        child.wait()
 
 
 def test_roots_subordinate_ids_are_every_id_of_the_workspaces_maps_but_its_own(tmp_path):

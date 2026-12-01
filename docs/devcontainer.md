@@ -491,7 +491,8 @@ A Rebuild takes these steps:
    (the default image where it names none and builds none), or the one it describes is
    built, beside the running container, which the person goes on
    using. A refusal or a failure here changes nothing: the reason is shown with the workspace.
-2. **Switching.** The workspace's server, if it runs, is stopped, its terminal is ended and its
+2. **Switching.** The workspace's server, if it runs, is stopped, its terminal is ended, its
+   Docker daemons are stopped cleanly (see [Docker Engine](workspaces.md#docker-engine)) and its
    container is discarded; meanwhile the workspace's server, git and terminal are refused.
    The person confirms this when they ask. The new container is made on the same volume, its
    git and glibc are checked, and every create command runs, then `postStartCommand`.

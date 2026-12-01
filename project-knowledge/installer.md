@@ -260,8 +260,9 @@ back by `read_status`, which takes only a JSON object with exactly `FIELDS`:
   `backend/rcman/tmux.conf` of the release; and, by `ensure_podman_tools`, the `podman` and
   `docker` wrappers, their configuration and the `publish.sh`, `state.sh` and `docker.sh`
   (Docker Engine's launcher) they source (`PODMAN_PUBLISH`, `PODMAN_STATE_SH`,
-  `PODMAN_DOCKER_SH`), each written before the wrapper, readable by everyone and run by no one
-  on its own, from
+  `PODMAN_DOCKER_SH`), and `daemons.sh` (`PODMAN_DAEMONS_SH`), which rcman runs with the
+  busybox's shell to end Docker's daemons before a workspace's Stop or Rebuild, each written
+  before the wrapper, readable by everyone and executable by no one, from
   `backend/rcman/podman/` in `PODMAN_TOOLS`, and the workspaces' seccomp profile
   `WORKSPACE_SECCOMP`, which `helpers/seccomp.py` derives from Podman's own (`PODMAN_SECCOMP`,
   which must be there) with its `ALLOWED_CALLS` allowed; `tests/test_seccomp.py` holds the derived

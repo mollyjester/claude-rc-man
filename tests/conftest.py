@@ -319,6 +319,21 @@ def host_runtime(tmp_path: Path, kind=None, **more):
                 runtime.remove(name)
 
 
+def recorded_steps(runtime, monkeypatch) -> list[tuple[str, str]]:
+    """Each call of the runtime's ``stop_daemons``, ``stop`` and ``discard``, recorded in order
+    as (step, the container's name) in the list returned, and then made as it would have been."""
+    calls: list[tuple[str, str]] = []
+    for step in ("stop_daemons", "stop", "discard"):
+        real = getattr(runtime, step)
+
+        def recorded(name: str, step=step, real=real):
+            calls.append((step, name))
+            return real(name)
+
+        monkeypatch.setattr(runtime, step, recorded)
+    return calls
+
+
 @pytest.fixture
 def runtime(tmp_path):
     with host_runtime(tmp_path) as made:

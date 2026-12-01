@@ -391,6 +391,12 @@ FILE_ABSENT = ("no such file", "could not be found", "does not exist")
 LABEL_PROBE = "rcman.probe"
 PROBE_PREFIX = "rcman-probe-"
 STOP_TIMEOUT_SECONDS = 10
+# What ends Docker Engine's daemons in a workspace before its container is stopped or discarded
+# (backend/rcman/podman/daemons.sh, where installer/install.py ensure_podman_tools writes it),
+# and how long it is given: longer than its own wait (DAEMONS_STOP_HUNDREDTHS there), which is
+# longer than dockerd's default shutdown timeout.
+DAEMONS_SH = f"{TOOLS_MOUNT}/podman/daemons.sh"
+DAEMONS_STOP_SECONDS = 30.0
 # How long a command's output readers are waited for once it has ended.
 TAIL_JOIN_SECONDS = 5.0
 # What a command run under the ``timeout`` tool exits with when it was ended for taking too
@@ -1028,6 +1034,13 @@ class Runtime(ABC):
 
     @abstractmethod
     def stop(self, name: str) -> None: ...
+
+    @abstractmethod
+    def stop_daemons(self, name: str) -> None:
+        """End the Docker daemons that run in the running workspace, each stopping its
+        containers first, within DAEMONS_STOP_SECONDS: what a Stop does before ``stop``, and a
+        Rebuild before ``discard``. Nothing where none runs; RuntimeFailed with what was said
+        where one could not be ended."""
 
     @abstractmethod
     def remove(self, name: str) -> None:
@@ -1933,6 +1946,14 @@ class PodmanRuntime(Runtime):
 
     def stop(self, name: str) -> None:
         self._podman("stop", f"--time={STOP_TIMEOUT_SECONDS}", name)
+
+    def stop_daemons(self, name: str) -> None:
+        """DAEMONS_SH, run by the mounted busybox's shell as the container's root, which every
+        user's state folder is readable to, even where the ids are swapped."""
+        self._podman(
+            "exec", "--user=0", name, *_busybox("sh"), DAEMONS_SH, "stop",
+            timeout=DAEMONS_STOP_SECONDS,
+        )  # fmt: skip
 
     def discard(self, name: str) -> None:
         self._remove_container(name)
@@ -3288,6 +3309,9 @@ class HostRuntime(Runtime):
         # Once the run folder is gone: a shell a request opened again until then is ended too,
         # and one opened afterwards fails at once, its files nowhere to be written.
         self._end_channels(name)
+
+    def stop_daemons(self, name: str) -> None:
+        """Nothing: a workspace on the host runs no Docker daemon of rcman's."""
 
     def _stop_tmux(self, name: str) -> None:
         """What a container's stop ends: its tmux server, and everything in its panes."""

@@ -91,9 +91,15 @@ image has Docker Engine, `backend/rcman/podman/docker.sh`, with its programs pla
 environment and ends): a `DOCKER_HOST` the caller set reaching Docker's CLI with no daemon
 started; the daemon started in RootlessKit with exactly rcman's arguments and fixed environment,
 each option held to the help recorded in `tests/fakes/docker-help/` (with a planted unknown
-option found); and root's subordinate ids derived from planted maps. `tests/test_runtime.py`
+option found); and root's subordinate ids derived from planted maps. `daemons.sh`, what ends
+Docker's daemons before a Stop or a Rebuild, is tested there too, run as rcman runs it: a user's
+record naming the busybox's `sleep`, live, run through a link named `rootlesskit`, which it sends SIGTERM and
+waits for, the child killed in a `finally` whatever comes of it. `tests/test_runtime.py`
 holds the data roots and state folders docker.sh chooses to `DOCKER_ROOT_DATA` and
-`ROOT_PODMAN_STATE`, inside the Files tab's hidden folders.
+`ROOT_PODMAN_STATE`, inside the Files tab's hidden folders, and `stop_daemons`'s argv and its
+time limit, beyond daemons.sh's own wait, which is beyond dockerd's shutdown timeout as its
+recorded help gives it; `tests/test_workspaces.py` and `tests/test_rebuild.py` hold that a Stop
+ends the daemons before `Runtime.stop`, and `_replace` and `_recover` before the discard.
 
 Limits (see [runtime.md](runtime.md#limits)) are tested on the host runtime and a stand-in for
 `systemctl`, which records what it is asked: `tests/test_limits.py` the pure module `limits.py`
@@ -877,7 +883,8 @@ nothing else (no variants, refusals, edge cases or timing).
 
 - `tests/container/test_runtime_in_podman.py`: its `BASIC`, the basic cases of the runtime
   contract (`tests/runtime_contract.py`) on Podman, among them a workspace made, running and
-  removed, an exec answering, its files outliving a stop and start, a stream ended in the
+  removed, an exec answering, its files outliving a stop and start, `stop_daemons` succeeding
+  where no Docker daemon runs, a stream ended in the
   container, and a folder zipped by the tools' bsdtar. And one workspace on the product's own
   network, `NETWORK`: it has a network namespace of its own; through `169.254.1.2` a listener of
   the test's on all the machine's addresses answers and one on its loopback refuses at once; and
@@ -892,9 +899,13 @@ nothing else (no variants, refusals, edge cases or timing).
   on the product's own network, `NETWORK`, with nothing from a registry. As root: an image made
   with `docker import` of a busybox root, a BuildKit build `FROM scratch` with `--secret`, a
   compose stack whose web service waits for the other's health check and publishes a port on
-  `127.0.0.1` answered at the workspace's own loopback, and `docker builder prune`. And a user who
+  `127.0.0.1` answered at the workspace's own loopback, and `docker builder prune`; the daemon
+  outliving the process group of the command that started it; and, after a Stop
+  (`stop_daemons`, then `stop`) and a Start, a compose service's TERM handler having written into
+  its bound folder, the image kept and a new daemon started by the first command. And a user who
   is not root, with subordinate ids written as the nest's test writes them, running a container
-  on a daemon of their own.
+  on a daemon of their own, whose TERM handler has run after a Stop and a Start, their image
+  kept.
 - `tests/container/test_terminal_in_podman.py`: what is typed reaching the Terminal tab's shell and
   coming back.
 - `tests/container/test_forward_in_podman.py`: one payload through the relay both ways, then its

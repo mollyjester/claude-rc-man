@@ -257,7 +257,8 @@ workspace's container is not there.
 **Rebuild** asks first, and says what happens. The image is pulled or built while everything
 in the workspace keeps running; only then is its server stopped, its container made again and
 its server started again. A rebuild ends the terminal, the downloads and uploads under way, every process in the workspace, those
-started with `nohup` or `setsid` too, the containers running inside it, what is in `/tmp`, the
+started with `nohup` or `setsid` too, the containers running inside it (Docker's first, stopped
+cleanly, as a [Stop](#stopping-and-starting-a-workspace) stops them), what is in `/tmp`, the
 container's own files, and what the repository's create commands installed outside the
 workspace's files. It keeps the files in the workspace — the work folder, your home, Claude's
 settings and what Podman stored inside it — your Claude sign-in and git. The repository's
@@ -288,7 +289,9 @@ stops it at once, without asking. What is lost and what is kept:
 - It ends every process in the workspace, those started with `nohup` or `setsid` too, the
   terminal's shell, the downloads and uploads under way (see [Files](#files)) and the containers
   running inside the workspace, and closes its forwarded ports until it is started again. Its server is stopped first,
-  as its own **Stop** stops it, so that its sessions are kept.
+  as its own **Stop** stops it, so that its sessions are kept. Then Docker's daemons are
+  stopped, before the container: Docker stops its containers as `docker stop` does, so that
+  what they do when they are told to stop is done (see [Docker Engine](#docker-engine)).
 - It keeps the files in the workspace — the work folder, your home, Claude's settings, what
   Podman stored inside it and what is in `/tmp` — the image the workspace is made from, and the
   server's Claude sessions.
@@ -451,8 +454,17 @@ stacks, and Docker's own output.
 - **Started on first use.** The first `docker` command of a user after the workspace starts
   starts that user's daemon, which takes a moment; nothing starts it when the workspace starts.
   It is no process of the terminal, server or command that started it, so closing the terminal
-  or stopping the Claude server does not end it: it ends with the workspace's container.
-  Containers whose restart policy says so come back with the daemon. A `docker` run with
+  or stopping the Claude server does not end it: it ends when the workspace is stopped, rebuilt
+  or deleted, or the machine restarts.
+  Containers whose restart policy says so come back with the daemon.
+- **Stopped cleanly.** A [Stop](#stopping-and-starting-a-workspace) or a
+  [Rebuild](#the-container-card-and-rebuilding) of the workspace stops every user's daemon
+  first, and Docker stops its containers as `docker stop` does, each sent its stop signal and
+  given its stop timeout, within the daemon's shutdown timeout. rcman waits for that a little
+  longer than Docker's default shutdown timeout: a longer `shutdown-timeout` set in a user's
+  `daemon.json` is cut short, and what still runs ends with the container. The first `docker`
+  command after the workspace is started or rebuilt starts the daemon again, with its images,
+  containers and volumes as they were. An upgrade of rcman stops no daemon. A `docker` run with
   `DOCKER_HOST`, or a `DOCKER_CONTEXT` other than `default`, set uses the daemon it names and
   starts none.
 - **Networks and ports.** Docker's containers get networks of their own, compose's among them,

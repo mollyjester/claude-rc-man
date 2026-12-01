@@ -1473,15 +1473,18 @@ def test_the_podman_tools_are_written_root_readable_and_a_second_run_changes_not
         assert (folder / name).read_text() == (PODMAN_SOURCES / name).read_text()
         assert stat.S_IMODE((folder / name).stat().st_mode) == 0o644
     assert set(ins.PODMAN_CONFIGURATION) == {"containers.conf", "storage.conf", "registries.conf"}
-    # what the wrapper sources from beside its folder, $HERE, and runs nothing of on its own
-    sourced_names = (ins.PODMAN_PUBLISH, ins.PODMAN_STATE_SH, ins.PODMAN_DOCKER_SH)
+    # what the wrapper sources from beside its folder, $HERE, and runs nothing of on its own,
+    # and daemons.sh, which rcman runs with the busybox's shell and which sources docker.sh
+    sourced_names = (
+        ins.PODMAN_PUBLISH, ins.PODMAN_STATE_SH, ins.PODMAN_DOCKER_SH, ins.PODMAN_DAEMONS_SH
+    )  # fmt: skip
     for name in sourced_names:
         sourced = folder / name
         assert sourced.read_bytes() == (PODMAN_SOURCES / name).read_bytes()
         assert stat.S_IMODE(sourced.stat().st_mode) == 0o644
         # written before the wrapper that sources it
         assert changes.index(f"podman {name}") < changes.index("podman")
-    assert sourced_names == ("publish.sh", "state.sh", "docker.sh")
+    assert sourced_names == ("publish.sh", "state.sh", "docker.sh", "daemons.sh")
     seccomp = tools / ins.WORKSPACE_SECCOMP
     from helpers import seccomp as profiles
 
