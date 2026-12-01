@@ -89,8 +89,10 @@ TOOLS = ROOT / "tools"
 # derived from Podman's own default (helpers/seccomp.py).
 PODMAN_TOOLS = "podman"
 PODMAN_CONFIGURATION = ("containers.conf", "storage.conf", "registries.conf")
-# What the wrapper sources from its folder: what it says of a port published in a workspace.
+# What the wrapper sources from its folder: what it says of a port published in a workspace,
+# and the nest's record and lock.
 PODMAN_PUBLISH = "publish.sh"
+PODMAN_STATE_SH = "state.sh"
 # What its bin folder holds, which comes before the image's own programs on every workspace's
 # PATH: the wrapper, and docker, a link to it.
 PODMAN_COMMANDS = ("podman", "docker")
@@ -1449,7 +1451,7 @@ def ensure_instructions(tools: Path, fragments: Path) -> list[str]:
 
 
 def ensure_podman_tools(tools: Path, source: Path) -> list[str]:
-    """The podman and docker wrappers, their configuration and the script they source from
+    """The podman and docker wrappers, their configuration and the scripts they source from
     ``source``, and the workspaces' seccomp profile, in the tools, root's and readable by
     everyone."""
     if not PODMAN_SECCOMP.is_file():
@@ -1460,9 +1462,10 @@ def ensure_podman_tools(tools: Path, source: Path) -> list[str]:
     for path in (tools, folder, folder / "bin"):
         os.chmod(path, 0o755)
     # What the wrapper sources is there before a wrapper that sources it.
-    sourced = (source / PODMAN_PUBLISH).read_text(encoding="utf-8")
-    if write_if_changed(folder / PODMAN_PUBLISH, sourced, 0o644):
-        changes.append(f"podman {PODMAN_PUBLISH}")
+    for name in (PODMAN_PUBLISH, PODMAN_STATE_SH):
+        sourced = (source / name).read_text(encoding="utf-8")
+        if write_if_changed(folder / name, sourced, 0o644):
+            changes.append(f"podman {name}")
     wrapper = (source / "podman").read_text(encoding="utf-8")
     if write_if_changed(folder / "bin" / "podman", wrapper, 0o755):
         changes.append("podman")
