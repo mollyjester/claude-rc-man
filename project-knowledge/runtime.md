@@ -92,7 +92,8 @@ conmon and the network helper with them, live in rcman's user manager, not in
   path (see [Workspace instructions](#workspace-instructions)), in `create` itself and not in
   `_mounts`, which the sign-in container shares;
 - `UNMASK_PROC` and the seccomp profile `SECCOMP` of the tools, so that a container nested in
-  the workspace can mount a `/proc` of its own and name its own UTS namespace (see
+  the workspace can mount a `/proc` of its own, name its own UTS namespace, and be stopped or
+  removed while an exec session is recorded (see
   [Containers in a workspace](#containers-in-a-workspace)); no other container rcman starts has
   either;
 - the labels `rcman.workspace` and `rcman.person`, by which `labelled` finds
@@ -197,9 +198,15 @@ to have none.
   capabilities `cap_setuid` and `cap_setgid` instead of setuid: a workspace has no
   CAP_SYS_ADMIN, which a setuid one would need to write the map of a user's namespace.
 - **The seccomp profile** (`SECCOMP`, derived by `helpers/seccomp.py` from Podman's default
-  when the installer runs) allows `sethostname` and `setdomainname` whatever the capabilities, which
-  Podman's default allows only with CAP_SYS_ADMIN. The kernel still refuses them in the
-  workspace's own UTS namespace.
+  when the installer runs) allows the calls of its `ALLOWED_CALLS` whatever the capabilities,
+  each of which Podman's default allows only with a capability a workspace has not. Why each is
+  there, and what the kernel still refuses, is in that module's docstring; what it means for
+  administrators is in
+  [What a workspace can reach](../docs/installation.md#what-a-workspace-can-reach).
+  - `sethostname` and `setdomainname`: a nested container names its own UTS namespace.
+  - `open_by_handle_at`: Podman stops or removes a container while an exec session is recorded.
+  - A workspace's container keeps the profile it was made with until it is made again, as at
+    a rebuild (see [Rebuilding](#rebuilding)).
 - **`UNMASK_PROC`** removes the paths Podman covers in `/proc`: the kernel refuses a new
   `/proc` where any part of the one there is covered. The kernel's own checks still keep
   `/proc/kcore`, `/proc/timer_list`, `/proc/sysrq-trigger` and the machine's sysctls from the

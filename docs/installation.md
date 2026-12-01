@@ -306,6 +306,21 @@ those of its own namespaces. It can read what the kernel shows any user there: t
 header of `/proc/latency_stats`, its own keys in `/proc/keys`, and the descriptions
 of the machine's hardware in `/proc/acpi`, `/proc/bus`, `/proc/irq` and `/proc/scsi`.
 
+So that a container started in a workspace can name its own UTS namespace, a workspace may
+call `sethostname` and `setdomainname`; the kernel still refuses it a name for the workspace's
+own.
+
+So that Podman in a workspace can stop or remove a container while a command run in it with
+`podman exec` is recorded, a workspace may call `open_by_handle_at`, which Podman's own seccomp
+profile allows only with a capability a workspace never has. This loosens one layer of defence:
+Podman's profile keeps the call from containers because of the "shocker" escape, in which a
+container read files of its host by opening them by handle. The kernel's own check still holds.
+Without that capability in the machine's own user namespace, which a rootless workspace never
+has, the kernel opens by handle only a process the workspace can already see, a namespace the
+workspace is in, or a directory beneath one the workspace already holds, in namespaces of its
+own. That is nothing it could not open by path, and opening files of the machine by handle
+stays refused.
+
 Every workspace is given `/dev/net/tun`, the device pasta needs for a container
 started in it with `podman run --network=pasta`, so the workspace's user can make
 tun and tap interfaces in network namespaces of their own, which reach nothing the
@@ -529,7 +544,9 @@ Run the installer again after upgrading Podman, or Ubuntu's
 profile is derived from it when the installer runs, and an upgrade of it leaves the one
 in the tools as it was.
 rcman says so in the [system journal](journal.md) each time it starts while the two
-differ; workspaces are made with the profile there until the installer runs again. If
+differ; workspaces are made with the profile there until the installer runs again, and a
+workspace keeps the profile its container was made with until its container is made again, as
+at a rebuild (see [Rebuilding a workspace](devcontainer.md#rebuilding-a-workspace)). If
 the profile is missing from the tools, no workspace can be made until the installer
 runs again.
 
