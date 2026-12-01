@@ -132,8 +132,9 @@ network too; the account containers, the folders' preparation and the canary hav
 What a colleague is told of it is [the workspaces guide](../docs/workspaces.md#containers).
 The tools hold `podman` and `docker` (`backend/rcman/podman/podman`, `docker` a link to it) in
 their folder `podman/bin`, with the configuration beside them (`containers.conf`,
-`storage.conf`, `registries.conf`, from `backend/rcman/podman/`) and `publish.sh`, which the
-wrapper sources (`PODMAN_PUBLISH`); the installer writes them
+`storage.conf`, `registries.conf`, from `backend/rcman/podman/`) and the scripts the
+wrapper sources, `publish.sh` (`PODMAN_PUBLISH`) and `state.sh` (`PODMAN_STATE_SH`), which holds
+the record's reader and the lock below; the installer writes them
 (`ensure_podman_tools`, see [installer.md](installer.md)); the folder holds `PODMAN_COMMANDS`
 and nothing else, which a test holds it to, since it is `PODMAN_BIN` on every workspace's PATH,
 right after Claude's folder (`PODMAN_LAYOUT.path` and `path_prefix`, so a plan's PATH keeps it
@@ -180,6 +181,9 @@ to have none.
   one others may write. A record is taken only while its process runs with
   that start time and those namespaces, and they are not the caller's own, since a namespace's
   inode number is given again once it is gone; otherwise the nest is made again under a lock.
+  The record's reader (`recorded`, which the wrapper's `nest` calls with `STATE/nest`) and the
+  lock are `state.sh`'s, which the wrapper sources as root, after it knows `STATE`; the lock
+  takes from its caller how many tries it waits and what it says the holder is doing.
   The lock is a link, `STATE/lock`, to a folder named after its maker's pid and start time; a
   holder that is gone is followed by one claimer, whose claim is the next link in that folder,
   made in one step (the folder made first if its maker went before making it), and only the

@@ -258,8 +258,9 @@ back by `read_status`, which takes only a JSON object with exactly `FIELDS`:
   with the program there kept; bsdtar is built with zlib and nothing else it could link to; the system's static busybox, and `sh` as
   a link to it; the terminal descriptions `TERMINFO`, from the system's;
   `backend/rcman/tmux.conf` of the release; and, by `ensure_podman_tools`, the `podman` and
-  `docker` wrappers, their configuration and the `publish.sh` they source (`PODMAN_PUBLISH`)
-  from `backend/rcman/podman/` in `PODMAN_TOOLS`, and the workspaces' seccomp profile
+  `docker` wrappers, their configuration and the `publish.sh` and `state.sh` they source
+  (`PODMAN_PUBLISH`, `PODMAN_STATE_SH`), each written before the wrapper, from
+  `backend/rcman/podman/` in `PODMAN_TOOLS`, and the workspaces' seccomp profile
   `WORKSPACE_SECCOMP`, which `helpers/seccomp.py` derives from Podman's own (`PODMAN_SECCOMP`,
   which must be there) with its `UTS_CALLS` allowed; `tests/test_seccomp.py` holds the derived
   profile to Podman's with exactly those two calls allowed, and plants others, over a fixed

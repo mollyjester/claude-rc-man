@@ -1416,9 +1416,11 @@ def test_the_podman_tools_are_written_root_readable_and_a_second_run_changes_not
         assert stat.S_IMODE((folder / name).stat().st_mode) == 0o644
     assert set(ins.PODMAN_CONFIGURATION) == {"containers.conf", "storage.conf", "registries.conf"}
     # what the wrapper sources from beside its folder, $HERE, and runs nothing of on its own
-    sourced = folder / ins.PODMAN_PUBLISH
-    assert sourced.read_bytes() == (PODMAN_SOURCES / ins.PODMAN_PUBLISH).read_bytes()
-    assert stat.S_IMODE(sourced.stat().st_mode) == 0o644
+    for name in (ins.PODMAN_PUBLISH, ins.PODMAN_STATE_SH):
+        sourced = folder / name
+        assert sourced.read_bytes() == (PODMAN_SOURCES / name).read_bytes()
+        assert stat.S_IMODE(sourced.stat().st_mode) == 0o644
+    assert (ins.PODMAN_PUBLISH, ins.PODMAN_STATE_SH) == ("publish.sh", "state.sh")
     seccomp = tools / ins.WORKSPACE_SECCOMP
     from helpers import seccomp as profiles
 
