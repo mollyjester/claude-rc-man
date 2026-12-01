@@ -1680,12 +1680,23 @@ class Workspaces:
     def _reporter(self, workspace_id: int) -> Callable[[str], None]:
         return lambda text: self._log(workspace_id, text, "rebuild_log")
 
+    def _stop_daemons(self, workspace_id: int, name: str) -> None:
+        """End the Docker daemons in the workspace's container, each stopping its containers, as
+        a Stop does before the container is stopped and a Rebuild before it is discarded. A
+        failure is logged and changes nothing that comes after: the stop or the discard ends
+        what is left."""
+        try:
+            self.runtime.stop_daemons(name)
+        except Exception as failed:  # noqa: BLE001 - what comes next ends what is left
+            log.warning("workspace %s: Docker's daemons were not ended: %s", workspace_id, failed)
+
     def _replace(self, workspace: Workspace, slot: int) -> str:
         """Rebuild a ready workspace: (preparing) read its devcontainer.json in its container,
         pull or build its image as NEXT_TAG and make the new plan, while the old container runs;
         a refusal or a failure here, the instructions for Claude missing from the tools among
-        them, changes nothing. (switching) Stop its server, end its
-        terminal and discard the container, then make the new one on the same volume, check it
+        them, changes nothing. (switching) Stop its server, end its terminal and its Docker
+        daemons (``_stop_daemons``, whose failure is logged alone) and discard the container,
+        then make the new one on the same volume, check it
         and run every create command and then postStartCommand; a failure from the discard on,
         whatever it is, puts the old one back (``_roll_back``). (promoting) Store the new plan,
         then move the built image's name. The server, if it ran, is started again. No lock is
@@ -1709,6 +1720,7 @@ class Workspaces:
             if switched is None:
                 return "cancelled"
             was_running, prefix = switched
+            self._stop_daemons(workspace.id, workspace.container)
             try:
                 self.runtime.discard(workspace.container)
                 made = self._make_new(workspace, slot, prepared, cancel, report)
@@ -2006,7 +2018,8 @@ class Workspaces:
         """Rebuild a failed workspace that kept its volume: read its file through its container
         - the one there is, started if it stopped, or one made from rcman's current default
         image on the volume where there is none - then make the container as ``_replace`` does,
-        and make the workspace ready. A failure keeps it failed, with why and what kind of
+        its Docker daemons ended before every discard (``_stop_daemons``), and make the
+        workspace ready. A failure keeps it failed, with why and what kind of
         failure it was, and keeps its volume, so that it can be rebuilt again; its container is
         kept only after a create command failed, for a look, as at its making, or where the
         instructions for Claude are missing from the tools, which is looked at before it is
@@ -2032,6 +2045,7 @@ class Workspaces:
                         return "cancelled"
                     self._set(workspace.id, rebuild_state=REBUILD_SWITCHING)
                 self.close_channel(name)
+                self._stop_daemons(workspace.id, name)
                 self.runtime.discard(name)
                 if not self._make_new(workspace, slot, prepared, cancel, report):
                     return "cancelled"
@@ -2042,6 +2056,9 @@ class Workspaces:
                     return "cancelled"
                 if not isinstance(failed, (HookFailed, InstructionsMissing)):
                     self.close_channel(name)
+                    with contextlib.suppress(RuntimeFailed, RuntimeUnavailable):
+                        if self.runtime.exists(name) and self.runtime.running(name):
+                            self._stop_daemons(workspace.id, name)
                     with contextlib.suppress(RuntimeFailed, RuntimeUnavailable):
                         self.runtime.discard(name)
                 self._discard_next(workspace.id)
@@ -2335,7 +2352,9 @@ class Workspaces:
         which refuses what would enter it. Then: its server, if it runs, is stopped as the
         server's own Stop does, and killed if it will not, with whether it should run left as it
         was; its terminal, forwarded ports, downloads and uploads are ended and its channel closed
-        (``on_stopping``, ``sweep_forwards``); and its container is stopped. Each of these that
+        (``on_stopping``, ``sweep_forwards``); and, where its container runs, its Docker daemons
+        are ended, each stopping its containers (``_stop_daemons``), and its container is
+        stopped. Each of these that
         fails is logged, and the rest go on. The row is written stopped, its server's version no
         longer recorded, only once its container is known not to run; a container that still
         runs, or whose state cannot be told, leaves it ready, with its version, and is
@@ -2362,6 +2381,7 @@ class Workspaces:
             try:
                 name = now.container
                 if self.runtime.exists(name) and self.runtime.running(name):
+                    self._stop_daemons(now.id, name)
                     self.runtime.stop(name)
             except (RuntimeFailed, RuntimeUnavailable) as error:
                 log.warning("the container of workspace %s did not stop: %s", now.id, error)

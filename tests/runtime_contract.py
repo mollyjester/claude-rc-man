@@ -163,6 +163,13 @@ def a_workspaces_files_outlive_a_stop(runtime, spec):
         assert runtime.exec(name, [*layout.tool("cat"), f"{layout.work}/file"]).out == b"kept\n"
 
 
+def ending_dockers_daemons_where_none_runs_succeeds(runtime, spec):
+    """What a Stop and a Rebuild do first: a workspace with no Docker daemon is left running."""
+    with made(runtime, spec(25)) as name:
+        runtime.stop_daemons(name)
+        assert runtime.running(name)
+
+
 def a_stop_ends_a_channels_request_in_flight(runtime, spec):
     """A stop ends every exec in the workspace, a channel's shell among them: a request in flight
     has failed as broken by the time the stop is done, rather than waiting on a workspace that
@@ -1038,6 +1045,7 @@ CASES = [
     a_channel_runs_in_the_workspace,
     a_tmux_server_started_through_a_channel_outlives_it_and_not_a_stop,
     a_workspaces_files_outlive_a_stop,
+    ending_dockers_daemons_where_none_runs_succeeds,
     a_stop_ends_a_channels_request_in_flight,
     a_whole_process_group_is_ended_by_kill_group_of,
     a_persons_workspaces_share_one_credentials_file_written_in_place,

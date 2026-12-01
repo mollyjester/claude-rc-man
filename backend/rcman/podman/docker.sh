@@ -17,9 +17,10 @@
 # rootless default under their HOME: on the workspace's volume, in the folders the Files tab
 # does not list, and never in the work folder; dockerd's log is there too (DOCKER_LOG).
 #
-# It uses the wrapper's B, HERE, DOCKERD, DOCKER, ROOTLESSKIT, STATE and say, and state.sh's
-# functions, which it sources. The variables it sets are those below, uid, dstate, data, sock,
-# who, waited, kind, f and tries, and state.sh's.
+# It uses its sourcer's B, HERE, DOCKERD, DOCKER, ROOTLESSKIT, STATE and say - the wrapper's,
+# or daemons.sh's, which ends the daemons and uses no more than B, HERE, ROOTLESSKIT, STATE and
+# say - and state.sh's functions, which it sources. The variables it sets are those below, uid,
+# dstate, data, sock, who, waited, asked, now, rest, kind, f and tries, and state.sh's.
 . "$HERE/state.sh"
 
 DOCKER_ROOT_DATA=/rcman/containers/docker
@@ -33,11 +34,12 @@ DOCKER_LOG=rcman-dockerd.log
 DOCKER_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # The looks, a twentieth of a second apart, at a daemon being started before it is given up,
 # and the tries at the lock of another's start, which outlast them. A look that asks the daemon
-# itself waits for its answer DOCKER_ASK_SECONDS at most, and counts as DOCKER_ASK_LOOKS looks,
-# the looks that time would take, so that the whole wait stays within DOCKER_READY_TRIES looks.
+# itself waits for its answer DOCKER_ASK_SECONDS at most, killed DOCKER_ASK_KILL_SECONDS after
+# that if it is still there, and counts as the looks the time it took would take, so that the
+# whole wait stays within DOCKER_READY_TRIES looks.
 DOCKER_READY_TRIES=1200
 DOCKER_ASK_SECONDS=5
-DOCKER_ASK_LOOKS=100
+DOCKER_ASK_KILL_SECONDS=1
 DOCKER_LOCK_TRIES=2400
 # What dockerd runs in RootlessKit's namespaces: the copied-up /run keeps nothing of a Docker of
 # the caller's own, and then dockerd. $0 is the busybox.
@@ -92,10 +94,15 @@ root_subids() {
 	done
 }
 
+# Whether the record $1 names a RootlessKit that runs: the process with that start time, by name.
+rootlesskit_runs() {
+	alive "$1" && [ "$($B cat "/proc/${1%%.*}/comm" 2>/dev/null)" = "${ROOTLESSKIT##*/}" ]
+}
+
 # Whether the daemon of the state folder dstate runs: its record names a RootlessKit that runs.
 docker_runs() {
-	[ -f "$dstate/$DOCKER_RECORD" ] && read -r who <"$dstate/$DOCKER_RECORD" && alive "$who" &&
-		[ "$($B cat "/proc/${who%%.*}/comm" 2>/dev/null)" = "${ROOTLESSKIT##*/}" ]
+	[ -f "$dstate/$DOCKER_RECORD" ] && read -r who <"$dstate/$DOCKER_RECORD" &&
+		rootlesskit_runs "$who"
 }
 
 # Start the daemon of the user $1: what an earlier one left cleared, root's subordinate ids, and
@@ -124,14 +131,27 @@ docker_start() {
 	)
 }
 
+# The time since the machine started, in hundredths of a second, in now.
+hundredths() {
+	read -r now rest </proc/uptime
+	now=${now%.*}${now#*.}
+	now=${now#"${now%%[!0]*}"}
+	now=${now:-0}
+}
+
 # Whether the daemon answers, once its socket is there, which dockerd makes before it has
 # started: its log says it listens, or, where its log level leaves that out, it answers when it
-# is asked, which counts DOCKER_ASK_LOOKS looks in waited.
+# is asked; an ask that is not answered counts in waited the looks the time it took would take.
 docker_answers() {
 	[ -S "$sock" ] || return 1
 	$B grep -q 'API listen on' "$data/$DOCKER_LOG" 2>/dev/null && return 0
-	waited=$((waited + DOCKER_ASK_LOOKS))
-	$B timeout "$DOCKER_ASK_SECONDS" "$DOCKER" --host "unix://$sock" version >/dev/null 2>&1
+	hundredths
+	asked=$now
+	$B timeout -k "$DOCKER_ASK_KILL_SECONDS" "$DOCKER_ASK_SECONDS" \
+		"$DOCKER" --host "unix://$sock" version >/dev/null 2>&1 && return 0
+	hundredths
+	waited=$((waited + (now - asked) / 5))
+	return 1
 }
 
 # Wait for the daemon to answer, as long as the record that is written names a process that
@@ -163,7 +183,8 @@ docker_failed() {
 }
 
 docker_engine() {
-	if [ -n "${DOCKER_HOST-}" ] || { [ -n "${DOCKER_CONTEXT-}" ] && [ "$DOCKER_CONTEXT" != default ]; }; then
+	if [ -n "${DOCKER_HOST-}" ] ||
+		{ [ -n "${DOCKER_CONTEXT-}" ] && [ "$DOCKER_CONTEXT" != default ]; }; then
 		exec "$DOCKER" "$@"
 	fi
 	uid=$($B id -u)

@@ -3,7 +3,10 @@ that the Podman runtime made on the tests' engine from the default image, on the
 network (rt.NETWORK), so that a port Docker publishes is on the workspace's own addresses and
 nowhere else. Root's daemon runs with the subordinate ids it derives from the workspace's maps,
 which in the suites' range (tests/container/sizes.py) are not the product's; a user who is not
-root runs a daemon of their own.
+root runs a daemon of their own. A daemon outlives the process group of the command that started
+it; a Stop (Runtime.stop_daemons and then Runtime.stop, as Workspaces.stop runs them) ends each
+daemon cleanly, its containers' TERM handlers run, and after the Start the images are kept and
+the first command starts the daemon again.
 
 Nothing here reaches a registry: the images are a busybox imported from a tarball and what is
 built from it.
@@ -37,6 +40,14 @@ ANSWERS = f"http://127.0.0.1:{PORT}/"
 SERVES = f"busybox httpd -f -p {SERVED} -h /www"
 # Where the tests' build context and compose project are, in the work folder.
 PROJECT = "docker-project"
+# A container's command that writes /out/term when it is sent SIGTERM, once /out/up says its
+# handler is set; /out is a folder of the workspace's bound into it.
+TERM_HANDLED = (
+    "trap 'echo ended > /out/term; exit 0' TERM; busybox touch /out/up; "
+    "busybox sleep infinity & wait"
+)
+# Root's daemon's record (docker.sh): a new daemon has a new one.
+ROOT_RECORD = f"{rt.ROOT_PODMAN_STATE}/docker/rootlesskit"
 
 DOCKERFILE = """\
 FROM scratch
@@ -60,6 +71,14 @@ services:
     ports: ["{PUBLISHED}"]
     command: ["busybox", "sh", "-c",
               "busybox mkdir /www && echo answered > /www/index.html && exec {SERVES}"]
+  term:
+    image: {IMPORTED}
+    profiles: ["term"]
+    volumes: ["./out:/out"]
+    command: ["busybox", "sh", "-c", "{TERM_HANDLED}"]
+    healthcheck:
+      test: ["CMD", "busybox", "test", "-e", "/out/up"]
+      interval: 1s
 """
 
 
@@ -121,11 +140,30 @@ def put(workspace, path: str, text: str) -> None:
     assert written.code == 0, written
 
 
+def read(workspace, path: str) -> str:
+    runtime, name = workspace
+    return ok(runtime.exec(name, ["cat", path]))
+
+
+def stopped_and_started(workspace) -> None:
+    """The workspace's Stop, as Workspaces.stop runs it on the runtime, and its Start."""
+    runtime, name = workspace
+    runtime.stop_daemons(name)
+    runtime.stop(name)
+    runtime.start(name)
+
+
 def test_root_imports_builds_with_a_secret_runs_a_compose_stack_and_prunes(workspace):
     runtime, name = workspace
-    project = f"{runtime.layout(name).work}/{PROJECT}"
-    # the first command starts root's daemon; Docker's own server answers
+    layout = runtime.layout(name)
+    project = f"{layout.work}/{PROJECT}"
+    # the first command starts root's daemon, which outlives the command's process group: the
+    # next command finds the same daemon, and Docker's own server answers
+    first = f"env HOME={layout.home} {DOCKER} version >/dev/null && kill -KILL 0"
+    runtime.exec(name, ["sh", "-c", first], cwd=project)
+    started = read(workspace, ROOT_RECORD)
     ok(docker(workspace, "import", "-", IMPORTED, stdin=tarball()))
+    assert read(workspace, ROOT_RECORD) == started
     server = ok(docker(workspace, "version", "--format", "{{.Server.Platform.Name}}"))
     assert "Docker Engine" in server, server
     # BuildKit, with a secret the build reads
@@ -142,11 +180,28 @@ def test_root_imports_builds_with_a_secret_runs_a_compose_stack_and_prunes(works
     ok(docker(workspace, "compose", "down"))
     pruned = ok(docker(workspace, "builder", "prune", "-f"))
     assert re.search(r"^Total:", pruned, re.MULTILINE), pruned
+    # a Stop ends the daemon cleanly: a service's TERM handler has written into its bound
+    # folder; after the Start the image is kept, and the first command starts a new daemon
+    ok(docker(workspace, "compose", "--profile", "term", "up", "-d", "--wait", "term"))
+    stopped_and_started(workspace)
+    assert read(workspace, f"{project}/out/term") == "ended\n"
+    ok(docker(workspace, "image", "inspect", IMPORTED))
+    assert read(workspace, ROOT_RECORD) != started
 
 
 def test_a_user_who_is_not_root_runs_a_container_with_a_daemon_of_their_own(workspace):
+    runtime, name = workspace
     ok(docker(workspace, "import", "-", IMPORTED, stdin=tarball(), as_user=True))
     said = ok(docker(workspace, "run", "--rm", IMPORTED, "busybox", "echo", "ran", as_user=True))
     assert said.strip() == "ran"
     root = ok(docker(workspace, "info", "--format", "{{.DockerRootDir}}", as_user=True))
     assert root.strip() == f"{USER_HOME}/.local/share/docker"
+    # a Stop ends the user's daemon cleanly too: their container's TERM handler has run, and
+    # after the Start their image is kept
+    out = f"{USER_HOME}/out"
+    ok(docker(workspace, "run", "-d", "-v", f"{out}:/out", IMPORTED, "busybox", "sh", "-c",
+              TERM_HANDLED, as_user=True))  # fmt: skip
+    until(lambda: runtime.exec(name, ["test", "-e", f"{out}/up"]).code == 0)
+    stopped_and_started(workspace)
+    assert read(workspace, f"{out}/term") == "ended\n"
+    ok(docker(workspace, "image", "inspect", IMPORTED, as_user=True))

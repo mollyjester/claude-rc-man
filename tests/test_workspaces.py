@@ -18,6 +18,7 @@ from tests.conftest import (
     changing,
     host_runtime,
     made_workspace,
+    recorded_steps,
     signed_in,
 )
 from tests.hang_guard import HANG_GUARD, runs_out
@@ -649,8 +650,10 @@ def test_a_workspace_stopped_and_started_keeps_its_server_and_its_sessions(
     monkeypatch.setattr(forward, "_end_from_thread", end_from_thread)
     assert service.run_in(service.get(made["id"]))(["true"]).code == 0  # opens its channel
     assert name in service.open_channels()
+    steps = recorded_steps(runtime, monkeypatch)
 
     r = power(client, made, "stop")
+    assert steps == [("stop_daemons", name), ("stop", name)]  # Docker's daemons ended first
     assert r.status_code == 200, r.text
     shown = r.json()["workspace"]
     assert (shown["state"], shown["stoppable"], shown["startable"]) == ("halted", False, True)

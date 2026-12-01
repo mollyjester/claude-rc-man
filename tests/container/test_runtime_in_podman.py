@@ -59,6 +59,7 @@ BASIC = [
     runtime_contract.a_workspace_that_is_made_exists_runs_and_is_labelled,
     runtime_contract.an_exec_gets_its_input_and_answers_its_streams_and_code,
     runtime_contract.a_workspaces_files_outlive_a_stop,
+    runtime_contract.ending_dockers_daemons_where_none_runs_succeeds,
     runtime_contract.a_stream_passes_bytes_both_ways_as_they_come_and_its_process_ends_with_it,
     runtime_contract.a_stop_ends_a_live_stream,
     runtime_contract.a_folder_streams_out_as_a_zip_with_links_kept_and_the_top_without_its_hidden_folders,

@@ -91,10 +91,13 @@ PODMAN_TOOLS = "podman"
 PODMAN_CONFIGURATION = ("containers.conf", "storage.conf", "registries.conf")
 # What the wrapper sources from its folder: what it says of a port published in a workspace,
 # the record and lock of the nest and of Docker's daemons, and Docker Engine's launcher, which
-# runs for docker where the image has Docker Engine.
+# runs for docker where the image has Docker Engine. Beside them, what ends Docker's daemons,
+# which rcman runs with the busybox's shell before a workspace's container is stopped or
+# discarded (rcman/runtime.py DAEMONS_SH) and which sources the launcher.
 PODMAN_PUBLISH = "publish.sh"
 PODMAN_STATE_SH = "state.sh"
 PODMAN_DOCKER_SH = "docker.sh"
+PODMAN_DAEMONS_SH = "daemons.sh"
 # What its bin folder holds, which comes before the image's own programs on every workspace's
 # PATH: the wrapper, and docker, a link to it.
 PODMAN_COMMANDS = ("podman", "docker")
@@ -1464,7 +1467,7 @@ def ensure_podman_tools(tools: Path, source: Path) -> list[str]:
     for path in (tools, folder, folder / "bin"):
         os.chmod(path, 0o755)
     # What the wrapper sources is there before a wrapper that sources it.
-    for name in (PODMAN_PUBLISH, PODMAN_STATE_SH, PODMAN_DOCKER_SH):
+    for name in (PODMAN_PUBLISH, PODMAN_STATE_SH, PODMAN_DOCKER_SH, PODMAN_DAEMONS_SH):
         sourced = (source / name).read_text(encoding="utf-8")
         if write_if_changed(folder / name, sourced, 0o644):
             changes.append(f"podman {name}")

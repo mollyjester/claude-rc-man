@@ -136,7 +136,8 @@ their folder `podman/bin`, with the configuration beside them (`containers.conf`
 `storage.conf`, `registries.conf`, from `backend/rcman/podman/`) and the scripts the
 wrapper sources, `publish.sh` (`PODMAN_PUBLISH`), `state.sh` (`PODMAN_STATE_SH`), which holds
 the record's reader and the lock below, and `docker.sh` (`PODMAN_DOCKER_SH`), Docker Engine's
-launcher; the installer writes them, the sourced ones before the wrapper
+launcher, and `daemons.sh` (`PODMAN_DAEMONS_SH`), which ends Docker's daemons (the clean stop
+below); the installer writes them, the sourced ones before the wrapper
 (`ensure_podman_tools`, see [installer.md](installer.md)); the folder holds `PODMAN_COMMANDS`
 and nothing else, which a test holds it to, since it is `PODMAN_BIN` on every workspace's PATH,
 right after Claude's folder (`PODMAN_LAYOUT.path` and `path_prefix`, so a plan's PATH keeps it
@@ -282,15 +283,37 @@ what offers it, and an image with no `/usr/bin/podman` is said to have none.
   - **Readiness.** The launcher waits for the socket, which dockerd makes before it has
     started, and then for the log's `API listen on`, which it writes once it has, or, where a
     user's own log level leaves that line out, for `docker version` against the socket to
-    answer within `DOCKER_ASK_SECONDS`, an ask that counts as the looks its wait would take
-    (`DOCKER_ASK_LOOKS`); it looks again and again, for
+    answer within `DOCKER_ASK_SECONDS` (killed `DOCKER_ASK_KILL_SECONDS` after that), an ask
+    that is not answered counting as the looks the time it took would take, as `/proc/uptime`
+    measures it; it looks again and again, for
     `DOCKER_READY_TRIES` looks at most, and gives up at once when the record names a process
     that has ended. A daemon that does not come up is ended, and `docker` prints the log's
     last lines and what it needs, and exits 125.
+  - **The clean stop.** `daemons.sh stop`, beside the wrapper and on no `PATH`, is what
+    `Runtime.stop_daemons` runs, as the container's root with the mounted busybox's shell and a
+    fixed argv, within `DAEMONS_STOP_SECONDS`; the host runtime's does nothing. It sources
+    docker.sh and finds each daemon by its record, as `rootlesskit_runs` checks it: root's in
+    its state folder, where `STATE` and that folder are root's alone and not links
+    (`roots_alone`), and then each `/tmp/rcman-docker-<uid>` that is a real folder of its owner's
+    alone. A record is read only where it is a file and not a link, `DAEMONS_READ_BYTES` of it
+    at most and within `DAEMONS_READ_SECONDS`, so that a user's record cannot hold up the
+    others' stop. Each daemon is sent SIGTERM as it is found, root's first, so that dockerd
+    stops its containers, their own TERM handlers run, within its shutdown timeout, and
+    RootlessKit ends after it; then it waits for each to end, until a deadline
+    `DAEMONS_STOP_HUNDREDTHS` hundredths of a second away as `/proc/uptime` counts them, longer
+    than dockerd's default shutdown timeout and shorter than `DAEMONS_STOP_SECONDS`, which
+    `tests/test_runtime.py` holds against dockerd's recorded help. A `daemon.json` of a user's
+    own that raises the shutdown timeout beyond that wait is cut short by it, and the
+    container's stop or discard ends what is left. A Stop runs it before `Runtime.stop`
+    ([Stopping and starting a workspace](#stopping-and-starting-a-workspace)), and a Rebuild
+    before each discard of the container in `_replace` and `_recover` ([Rebuilding](#rebuilding));
+    `Workspaces._stop_daemons` logs a failure and goes on.
   - **What is accepted.** No daemon is started at a container's start, a Start or a restore;
-    the tools an upgrade rewrites are never read again by a daemon that runs, so an upgrade
-    of rcman stops no workspace and no Docker. A Stop or a reboot ends the daemon with its
-    container.
+    the tools an upgrade rewrites are never read again by a daemon that runs, and nothing but a
+    workspace's Stop and Rebuild runs `daemons.sh`, so an upgrade of rcman stops no workspace
+    and no Docker. A reboot ends the daemon with its container, without its clean stop. After a
+    Stop and Start, or a Rebuild, the next `docker` command starts the daemon again, on the same
+    data root.
 
 ### Limits
 
@@ -1155,8 +1178,12 @@ the volume; it shares their smaller steps (`_read_plan`, `_pulled`, `_built`,
   `ready()` before and reaches the lock after is refused there too: `start_server`,
   `stop_server`, `forget_server` and `confirm` look at the phase under the lock
   (`_not_switching`). Then, without the lock, `on_rebuilding` (terminals.py ends the terminal,
-  and transfers.py the downloads and uploads, with `workspace_rebuilding`) and the channel closed; `_replace` discards the container, the
-  first step whose failure, of whatever kind, is rolled back. `_make_new` makes the new
+  and transfers.py the downloads and uploads, with `workspace_rebuilding`) and the channel closed;
+  `_replace` ends the container's Docker daemons, each stopping its containers
+  (`_stop_daemons`, see [Containers in a workspace](#containers-in-a-workspace)), outside the
+  rollback, a failure only logged, and discards the container, the first step whose failure, of
+  whatever kind, is rolled back. `_recover` ends them the same way before each discard of the
+  container it read the file through. `_make_new` makes the new
   container from the plan as built (a built image by its next name, and by id), with `_made_for` after it, which removes
   the container and volume of a workspace deleted meanwhile; checks libc and git; runs every
   create command, then `postStartCommand`. No lock is held through these, nor the person's
@@ -1250,9 +1277,12 @@ are kept.
   killed if it still runs, never through `stop_server`, so `wanted` stays as the record that it
   ran. Without the lock, each step logged on failure and none stopping the rest:
   `on_stopping` (terminals.py ends the terminal, forward.py the forward sessions, transfers.py
-  the downloads and uploads, each with `workspace_stopped`), `sweep_forwards`, the channel closed, and `Runtime.stop` where the
-  container is there and runs, which ends what runs in it, the containers in it among it, after
-  the runtime's grace, and loses its tmpfs. Under the lock again, the row is written `halted`,
+  the downloads and uploads, each with `workspace_stopped`), `sweep_forwards`, the channel
+  closed, and, where the container is there and runs, its Docker daemons ended, each stopping
+  its containers (`_stop_daemons`, a try of its own, so that its failure never keeps
+  `Runtime.stop` from running; see [Containers in a workspace](#containers-in-a-workspace)),
+  and `Runtime.stop`, which ends what runs in it, the containers Podman runs in it among it,
+  after the runtime's grace, and loses its tmpfs. Under the lock again, the row is written `halted`,
   `claude_version` and `error` cleared, only once the runtime says the container is not there or
   does not run (`_known_down`); one that still runs, or whose state cannot be told, leaves the
   row `ready`, its version kept, and the Stop is `workspace_stop_failed`. `_stopped(person)`

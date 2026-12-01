@@ -908,6 +908,41 @@ def test_dockers_data_roots_and_state_folders_are_rcmans_and_hidden_from_the_fil
     assert exposed(f"{layout.work}/docker", layout) and exposed(f"{layout.volume}/docker", layout)
 
 
+def test_dockers_daemons_are_ended_by_the_tools_script_as_the_containers_root_in_a_bound(
+    tmp_path, monkeypatch
+):
+    """daemons.sh, where the installer writes it, run by the mounted busybox's shell as the
+    container's root, within DAEMONS_STOP_SECONDS: beyond daemons.sh's own wait, in hundredths
+    of a second, which is beyond dockerd's shutdown timeout as its recorded help gives it."""
+    import re
+
+    from installer import install as ins
+
+    recorder = Recorder(tmp_path, {})
+    runtime = podman_runtime(tmp_path, recorder)
+    limits, real = [], runtime._podman
+
+    def podman(*args, **more):
+        limits.append(more.get("timeout"))
+        return real(*args, **more)
+
+    monkeypatch.setattr(runtime, "_podman", podman)
+    runtime.stop_daemons("rcman-ws-7")
+    script = f"{rt.TOOLS_MOUNT}/{ins.PODMAN_TOOLS}/{ins.PODMAN_DAEMONS_SH}"
+    busybox = f"{rt.TOOLS_MOUNT}/bin/busybox"
+    assert [c[3:] for c in recorder.calls()] == [
+        ["exec", "--user=0", "rcman-ws-7", busybox, "sh", script, "stop"]
+    ]
+    assert limits == [rt.DAEMONS_STOP_SECONDS]
+    dockerd = (REPO / "tests" / "fakes" / "docker-help" / "dockerd.txt").read_text()
+    shutdown = re.search(r"--shutdown-timeout int\s+Set the default shutdown\s+timeout "
+                         r"\(default (\d+)\)", dockerd)  # fmt: skip
+    daemons = (WRAPPER_SOURCE.parent / ins.PODMAN_DAEMONS_SH).read_text()
+    waits = re.search(r"^DAEMONS_STOP_HUNDREDTHS=(\d+)$", daemons, re.MULTILINE)
+    assert shutdown and waits, "the help and the script give them"
+    assert int(shutdown.group(1)) < int(waits.group(1)) / 100 < rt.DAEMONS_STOP_SECONDS
+
+
 # --- the podman and docker wrappers are on every workspace's PATH ------------------------------
 
 PODMAN_BIN = f"{rt.TOOLS_MOUNT}/podman/bin"
