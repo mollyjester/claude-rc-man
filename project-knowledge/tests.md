@@ -800,15 +800,17 @@ the user, `catatonit`, the init the workspaces' shared configuration names, and 
 `/dev/net/tun`, which the test of the product's network and the containers it nests need (a
 workspace of rcman's has both); the network, for the first run and the first after a build
 file, a tool's pinned source or a lockfile changes, which fill the cache (below), and for the
-builder test's own pull of its base image; and a `/tmp` that is not overlay, since the engine's
-storage is native overlay (`driver="overlay"`, no mount program) in a folder under `/tmp`, and
-overlay over overlayfs is refused. A workspace of rcman's has its own `/tmp`, a volume off its
-overlay root ([runtime.md](runtime.md#the-runtime)); the repository's `.devcontainer` has the
-rest of it (`tests/test_repository_devcontainer.py` holds its pins). In such a workspace,
-`make check` runs `TEST_WORKERS` workers (the `Makefile`), each starting tmux servers, git and
-the fake `claude`, and `make screenshot` runs Chromium: a workspace whose limits on processes
-or memory are below what those take fails them, and its limits are an administrator's
-([users.md](../docs/users.md)).
+builder test's own pull of its base image: the default image's build reaches
+`download.docker.com` too, for Docker Engine's key and packages, and a machine that cannot
+reach it fails that build rather than skipping it; and a `/tmp` that is not overlay, since the
+engine's storage is native overlay (`driver="overlay"`, no mount program) in a folder under
+`/tmp`, and overlay over overlayfs is refused. A workspace of rcman's has its own `/tmp`, a
+volume off its overlay root ([runtime.md](runtime.md#the-runtime)); the repository's
+`.devcontainer` has the rest of it (`tests/test_repository_devcontainer.py` holds its pins). In
+such a workspace, `make check` runs `TEST_WORKERS` workers (the `Makefile`), each starting tmux
+servers, git and the fake `claude`, and `make screenshot` runs Chromium: a workspace whose
+limits on processes or memory are below what those take fails them, and its limits are an
+administrator's ([users.md](../docs/users.md)).
 
 The runtime on the engine is made with the sizes of `tests/container/sizes.py`, given as
 `PodmanConfig`'s keyword-only fields (see [runtime.md](runtime.md#the-runtime)): a smaller range
@@ -873,7 +875,9 @@ nothing else (no variants, refusals, edge cases or timing).
 - `tests/container/test_restored_in_container.py`: a workspace running again after rcman restarts.
 - `tests/container/test_builder_in_podman.py`: an image built for real from a devcontainer.json
   (a Dockerfile and a local feature) and a workspace running from it.
-- `tests/container/test_nest_in_podman.py`: a container running inside a workspace.
+- `tests/container/test_nest_in_podman.py`: a container running inside a workspace, whose
+  default image has Docker Engine's `dockerd`, `docker` and `rootlesskit`, and the `ip`
+  RootlessKit runs.
 - `tests/container/test_terminal_in_podman.py`: what is typed reaching the Terminal tab's shell and
   coming back.
 - `tests/container/test_forward_in_podman.py`: one payload through the relay both ways, then its

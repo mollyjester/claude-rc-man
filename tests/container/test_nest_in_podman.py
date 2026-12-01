@@ -121,6 +121,12 @@ def test_root_runs_an_imported_image_in_a_pid_namespace_with_a_fresh_proc(
     lines = said.split()
     assert lines[0] == "1" and lines[1] == "bye"
     assert len([w for w in lines[2:] if w.isdigit()]) <= 3  # its own processes only
+    # The default image has what Docker Engine runs: its programs, and the ip RootlessKit runs.
+    missing = (
+        "for p in /usr/bin/dockerd /usr/bin/docker /usr/bin/rootlesskit; do"
+        ' [ -x "$p" ] || echo "$p"; done; command -v ip >/dev/null || echo ip'
+    )
+    assert ok(run(podman, nest_workspace, "-c", missing, program="sh")).split() == []
 
 
 # --- a Podman of a program's own, with its storage under /tmp -----------------------------------

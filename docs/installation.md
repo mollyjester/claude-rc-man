@@ -36,9 +36,10 @@ rcman from its web interface (see
 - **Access to the internet** while it runs, for the packages and the downloads
   below. Behind a firewall that limits outbound traffic, allow Ubuntu's package
   archive, `nodejs.org` and `github.com` (Node.js, uv, oauth2-proxy, and the sources
-  of the tools it builds), the npm and Python package registries, Docker Hub, the Claude Code
-  download address (`RCMAN_INSTALL_CLAUDE_DOWNLOAD`, below), and the hosts these
-  redirect to.
+  of the tools it builds), the npm and Python package registries, Docker Hub,
+  `download.docker.com` (Docker Engine's packages for the default workspace image),
+  the Claude Code download address (`RCMAN_INSTALL_CLAUDE_DOWNLOAD`, below), and the
+  hosts these redirect to.
 
 The installer installs the system packages Podman and the workspaces need
 (`PACKAGES` in `installer/install.py`) when they are missing; among them are
@@ -224,10 +225,17 @@ does not work.
      `/opt/rcman/tools`. They are root's, outside rcman's home, so that rcman cannot
      replace what every workspace mounts;
    - the default workspace image, Ubuntu with git, `gh`, Podman (with `crun`,
-     `catatonit`, `uidmap` and `passt`), what Claude Code needs and the tools a repository's
-     own setup commonly runs (`make`, Python's venv, `tar` with `xz`, `zip` and
-     `unzip`), from Ubuntu's packages as
-     they are when it is built, from
+     `catatonit`, `uidmap` and `passt`), `iproute2`, whose `ip` RootlessKit runs, what Claude
+     Code needs and the tools a repository's own setup commonly runs (`make`, Python's venv,
+     `tar` with `xz`, `zip` and `unzip`), from Ubuntu's packages as they are when it is
+     built, and Docker Engine (`docker-ce`, its CLI, `containerd.io`,
+     the buildx and compose plugins and the rootless extras) from Docker's own package
+     repository, each package at the version the file pins, with Docker's signing key checked
+     against the checksum the file holds. Docker's package source and key stay in the image,
+     so a workspace's own `apt-get update` reaches `download.docker.com` and an
+     `apt-get upgrade` there can move Docker's packages past the pinned versions. Nothing in
+     the image starts Docker's daemon, and `docker` in a workspace is Podman (see
+     [Containers](workspaces.md#containers)). It is built from
      `installer/workspace/Containerfile`, named after that file's
      content, so that a changed file makes a new image and workspaces made
      before keep theirs (see [Git](git.md#images)), until they are rebuilt; rcman

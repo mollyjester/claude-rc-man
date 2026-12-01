@@ -140,8 +140,9 @@ the record's reader and the lock below; the installer writes them
 and nothing else, which a test holds it to, since it is `PODMAN_BIN` on every workspace's PATH,
 right after Claude's folder (`PODMAN_LAYOUT.path` and `path_prefix`, so a plan's PATH keeps it
 first too), before the image's own programs, git among them. The default image holds Podman,
-crun, catatonit and passt. `compose` is refused, and an image with no `/usr/bin/podman` is said
-to have none.
+crun, catatonit and passt, and Docker Engine's packages too, whose `/usr/bin/docker` the
+wrapper never reaches: it looks only for `/usr/bin/podman`. `compose` is refused, and an image
+with no `/usr/bin/podman` is said to have none.
 
 - **A published port.** Where the image's Podman runs, `publish.sh` reads the arguments of `run`,
   `create`, `container run|create` and `pod create` by the rules of Podman's option parser that

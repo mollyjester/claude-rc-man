@@ -715,24 +715,82 @@ def use_fake_podman(monkeypatch, fake):
 APT_INSTALL = re.compile(r"apt-get\s+install\s+((?:\\\n|[^&;|\n])*)")
 
 
-def package_lines(text: str) -> list[str]:
-    """The lines of the apt-get install commands of a Containerfile's ``text`` that ask for a
-    package, and not only options, as they are written but for the continuation."""
+def package_lines(text: str) -> list[list[str]]:
+    """For each apt-get install command of a Containerfile's ``text``, in order, its lines that
+    ask for a package, and not only options, as they are written but for the continuation."""
     return [
-        line
+        [
+            line
+            for line in command.split("\\\n")
+            if any(not word.startswith("-") for word in line.split())
+        ]
         for command in APT_INSTALL.findall(text)
-        for line in command.split("\\\n")
-        if any(not word.startswith("-") for word in line.split())
     ]
 
 
-def test_the_containerfile_keeps_its_packages_on_one_line():
-    """One line to read and to change: a package added on a line of its own is a second line."""
+def test_each_apt_install_of_the_containerfile_keeps_its_packages_on_one_line():
+    """One line each to read and to change: a package added on a line of its own is a second
+    line of its command. The first command is Ubuntu's packages, the second Docker's."""
     text = ins.CONTAINERFILE.read_text()
-    lines = package_lines(text)
-    assert len(lines) == 1 and "git" in lines[0].split(), lines  # the line is the packages'
+    commands = package_lines(text)
+    assert [len(lines) for lines in commands] == [1, 1], commands
+    assert {"git", "iproute2"} <= set(commands[0][0].split()), commands  # Ubuntu's line
+    assert "docker-ce" in {word.split("=")[0] for word in commands[1][0].split()}, commands
     planted = text.replace(" gh ", " gh \\\n      ", 1)  # the twin: a package moved down
-    assert planted != text and len(package_lines(planted)) == 2
+    assert planted != text and [len(lines) for lines in package_lines(planted)] == [2, 1]
+
+
+# A key file checked against a sha256 written in the Containerfile: its digest, then its path.
+KEY_CHECK = re.compile(r"\b([0-9a-f]{64}) +(\S+?)[\"']?\s*\|\s*sha256sum\s+-c\b")
+
+
+def docker_install_faults(text: str) -> list[str]:
+    """What is wrong with how a Containerfile's ``text`` installs Docker Engine: a package of
+    the apt-get install that asks for docker-ce without an ``=<version>``, and the key its apt
+    source names (``Signed-By:``) not checked against a sha256 before the source names it."""
+    docker = [
+        line.split()
+        for lines in package_lines(text)
+        for line in lines
+        if "docker-ce" in {word.split("=")[0] for word in line.split()}
+    ]
+    assert docker, "no apt-get install asks for docker-ce"  # what the guard reads exists
+    faults = [
+        f"{word} is not pinned"
+        for words in docker
+        for word in words
+        if not word.startswith("-") and not re.fullmatch(r"[a-z0-9.+-]+=\S+", word)
+    ]
+    source = re.search(r"Signed-By:\s*(/\S+?)['\"]?\s", text)
+    assert source, "no apt source names its key"
+    key = source.group(1)
+    if not any(
+        check.group(2) == key and check.start() < source.start()
+        for check in KEY_CHECK.finditer(text)
+    ):
+        faults.append(f"{key} is not checked against a sha256 before the source names it")
+    return faults
+
+
+def test_docker_engine_is_pinned_and_its_key_checked_before_apt_trusts_it():
+    """Docker's packages come from Docker's own repository: each is pinned, so a new release
+    there changes nothing here, and its key is checked against a sha256 written in the file
+    before the apt source names it, so a key swapped at the download is refused."""
+    text = ins.CONTAINERFILE.read_text()
+    assert docker_install_faults(text) == []
+    # The twins: a package unpinned, and the check taken away from the key.
+    pinned = re.search(r"\bdocker-ce=\S+", text)
+    assert pinned
+    unpinned = text.replace(pinned.group(0), "docker-ce", 1)
+    assert unpinned != text
+    assert docker_install_faults(unpinned) == ["docker-ce is not pinned"]
+    check = KEY_CHECK.search(text)
+    assert check
+    unchecked = text.replace(check.group(0), "cat", 1)
+    assert unchecked != text and KEY_CHECK.search(unchecked) is None
+    assert [f for f in docker_install_faults(unchecked) if "checked" in f] == [
+        f"{check.group(2)} is not checked against a sha256 before the source names it"
+    ]
 
 
 def test_both_images_are_built_without_keeping_step_images(monkeypatch):
