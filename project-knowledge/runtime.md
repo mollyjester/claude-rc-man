@@ -759,7 +759,9 @@ runtime - and rcman adds no restriction and takes none away.
 - **In Podman** it starts `podman --remote exec --interactive --tty --detach-keys=
   --workdir=<work> <container>`, so the shell has a tty of the container's own, which the
   client, the pty's controlling process, passes everything to and resizes; with no detach keys,
-  ^P^Q reach the shell. The host runtime starts the launcher itself.
+  ^P^Q reach the shell. The client ends with the shell's exit code, as `podman exec` does with
+  the command it runs, which is how the terminal's `exit` frame has it. The host runtime starts
+  the launcher itself.
 - **The launcher** (`TERMINAL_LAUNCHER`, a fixed program the workspace's shell runs with `-c`,
   through `env -i` with exactly `child_env` and the terminal descriptions, `TERMINFO`, where the
   layout has them) goes to the work folder, writes the shell's id and its start time from

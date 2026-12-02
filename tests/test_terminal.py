@@ -9,6 +9,7 @@ so they are looked for in the host's /proc (tests/test_terminals.py's helpers).
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import os
@@ -24,6 +25,7 @@ from pathlib import Path
 
 import anyio
 import pytest
+from rcman import terminals
 from rcman.routers import terminal as route
 
 from tests.conftest import ALICE, BOB, changing, made_workspace
@@ -175,8 +177,14 @@ def test_the_shell_runs_as_the_workspaces_user_at_the_pages_size_until_replaced(
 
 
 def test_the_shell_exiting_closes_the_terminal_and_nothing_typed_is_recorded_or_logged(
-    client, workspace, settings, caplog
+    client, workspace, settings, caplog, monkeypatch
 ):
+    async def reported_late(self, output):
+        await asyncio.get_running_loop().create_future()
+
+    # The shell's exit is never reported before the cleanup, so the pty's end comes first, as it
+    # can under load.
+    monkeypatch.setattr(terminals.Terminal, "_exit", reported_late)
     caplog.set_level("DEBUG")
     secret = "KEYSTROKES-NEVER-RECORDED-" + uuid.uuid4().hex
     with opened(client, ALICE, workspace["id"]) as peer:
