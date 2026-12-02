@@ -1,0 +1,6 @@
+containerd.io	2.4.2-4~ubuntu.26.04~resolute
+docker-buildx-plugin	0.39.1-1~ubuntu.26.04~resolute
+docker-ce	5:29.10.1-1~ubuntu.26.04~resolute
+docker-ce-cli	5:29.10.1-1~ubuntu.26.04~resolute
+docker-ce-rootless-extras	5:29.10.1-1~ubuntu.26.04~resolute
+docker-compose-plugin	5.8.1-1~ubuntu.26.04~resolute

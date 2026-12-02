@@ -1,20 +1,42 @@
 FROM docker.io/library/ubuntu:26.04@sha256:065aa8626841f16057b78b027b464cd59c4fac36c204c72dcbf48d66f5fa8a96
 # The default workspace image: what Claude Code and rcman need in a workspace, gh, which reads
 # the person's GitHub token from the files rcman writes for it, Podman, which the tools'
-# podman and docker run (backend/rcman/podman), with passt, whose pasta is the network of a
-# container that asks for one of its own, and the tools a repository's own setup
-# commonly runs; nothing else. The packages are on one line. The label (helpers/instructions.py
+# podman runs (backend/rcman/podman), with passt, whose pasta is the network of a
+# container that asks for one of its own, Docker Engine, which the tools' docker runs (below),
+# and the tools a repository's own setup commonly runs; nothing else. The label (helpers/instructions.py
 # TOOLS_LABEL) says an image is this one or is built from it, and so has these tools.
 # tmux, busybox and Claude Code are mounted into every workspace instead.
 # newuidmap and newgidmap get the one capability each needs in place of setuid: a workspace has
 # no CAP_SYS_ADMIN, which a setuid newuidmap would need to write the map of a user's namespace,
-# while one of the user's own with CAP_SETUID may. setcap is removed once used.
+# while one of the user's own with CAP_SETUID may. libcap2-bin is there for setcap, which gives
+# them that capability, and as a dependency of iproute2.
+# Docker Engine, rootless with RootlessKit, is there for a repository that builds and runs with
+# Docker itself (BuildKit's secrets, compose, Docker's own output), which Podman does not stand
+# in for; RootlessKit runs iproute2's ip in its network namespace. Docker's packages come from
+# Docker's own repository, each pinned, and its key is checked against the sha256 below before
+# apt trusts it. Installing it starts no daemon: the tools' docker, ahead of /usr/bin on the
+# PATH, starts a user's own on first use. Each install below keeps its packages on one line.
 RUN apt-get update -qq \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-      git ca-certificates curl python3 python3-venv make tar xz-utils zip unzip gh podman crun catatonit uidmap libcap2-bin passt \
+      git ca-certificates curl python3 python3-venv make tar xz-utils zip unzip gh podman crun catatonit uidmap libcap2-bin passt iproute2 \
  && chmod u-s /usr/bin/newuidmap /usr/bin/newgidmap \
  && setcap cap_setuid+ep /usr/bin/newuidmap \
  && setcap cap_setgid+ep /usr/bin/newgidmap \
- && DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq libcap2-bin \
+ && rm -rf /var/lib/apt/lists/*
+RUN install -m 0755 -d /etc/apt/keyrings \
+ && curl -fsSL -o /etc/apt/keyrings/docker.asc https://download.docker.com/linux/ubuntu/gpg \
+ && echo "1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb98170b3a570  /etc/apt/keyrings/docker.asc" | sha256sum -c \
+ && chmod a+r /etc/apt/keyrings/docker.asc \
+ && printf '%s\n' \
+      'Types: deb' \
+      'URIs: https://download.docker.com/linux/ubuntu' \
+      'Suites: resolute' \
+      'Components: stable' \
+      "Architectures: $(dpkg --print-architecture)" \
+      'Signed-By: /etc/apt/keyrings/docker.asc' \
+      > /etc/apt/sources.list.d/docker.sources \
+ && apt-get update -qq \
+ && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+      docker-ce=5:29.10.1-1~ubuntu.26.04~resolute docker-ce-cli=5:29.10.1-1~ubuntu.26.04~resolute containerd.io=2.4.2-4~ubuntu.26.04~resolute docker-buildx-plugin=0.39.1-1~ubuntu.26.04~resolute docker-compose-plugin=5.8.1-1~ubuntu.26.04~resolute docker-ce-rootless-extras=5:29.10.1-1~ubuntu.26.04~resolute \
  && rm -rf /var/lib/apt/lists/*
 LABEL org.claude-rc-man.tools=1

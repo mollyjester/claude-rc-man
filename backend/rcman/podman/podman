@@ -10,11 +10,20 @@
 # runs; its pid and start time and the inodes of its two namespaces are kept in STATE/nest. STATE
 # is a tmpfs of root's alone that rcman mounts in every workspace (rcman/runtime.py
 # ROOT_PODMAN_STATE), empty at every start: RUN_MOUNT is the user's in a workspace whose user is
-# not root. Where the image has no Podman, the next program of the name on the PATH runs.
-# Where it has, HERE/publish.sh says what a port asked to be published comes to.
+# not root. HERE/state.sh reads the record and holds the lock under which the nest is made. Where
+# the image has no Podman, the next program of the name on the PATH runs. Where it has,
+# HERE/publish.sh says what a port asked to be published comes to.
+#
+# Called as docker where the image has Docker Engine (DOCKERD, DOCKER and ROOTLESSKIT), it runs
+# Docker Engine instead, before anything else, since an image of a repository's own may have
+# Docker Engine and no Podman: HERE/docker.sh runs Docker's CLI against the caller's own daemon,
+# which it starts first where none runs.
 B=/opt/rcman/bin/busybox
 HERE=/opt/rcman/podman
 PODMAN=/usr/bin/podman
+DOCKERD=/usr/bin/dockerd
+DOCKER=/usr/bin/docker
+ROOTLESSKIT=/usr/bin/rootlesskit
 STATE=/run/rcman-podman
 NAME=${0##*/}
 # The global options of podman's, and docker's, that take a value as the next argument.
@@ -65,6 +74,21 @@ next_on_path() {
 	return 1
 }
 
+if [ "$NAME" = docker ] && [ -x "$DOCKERD" ]; then
+	# a daemon the caller named is the one used, whatever runs one here
+	if { [ -n "${DOCKER_HOST-}" ] || { [ -n "${DOCKER_CONTEXT-}" ] && [ "$DOCKER_CONTEXT" != default ]; }; } &&
+		[ -x "$DOCKER" ]; then
+		exec "$DOCKER" "$@"
+	fi
+	if [ ! -x "$ROOTLESSKIT" ]; then
+		say "Docker Engine here runs rootless, in RootlessKit, which this image does not have; install docker-ce-rootless-extras"
+		exit 125
+	fi
+	if [ -x "$DOCKER" ]; then
+		. "$HERE/docker.sh"
+		docker_engine "$@"
+	fi
+fi
 if [ ! -x "$PODMAN" ]; then
 	if own=$(next_on_path); then
 		exec "$own" "$@"
@@ -74,7 +98,7 @@ if [ ! -x "$PODMAN" ]; then
 fi
 . "$HERE/publish.sh"
 if [ "$(subcommand "$@")" = compose ]; then
-	say "compose is not run here; run each container with $NAME run"
+	say "compose is not run by Podman here; run each container with $NAME run. docker compose runs where the image has Docker Engine, as the default image has"
 	exit 125
 fi
 export CONTAINERS_CONF="$HERE/containers.conf" CONTAINERS_REGISTRIES_CONF="$HERE/registries.conf"
@@ -82,119 +106,10 @@ if [ "$($B id -u)" != 0 ]; then
 	exec "$PODMAN" "$@"
 fi
 
-digits() { case "$1" in '' | *[!0-9]*) return 1 ;; esac }
-ns_of() { $B stat -L -c %i "/proc/$1/ns/$2" 2>/dev/null; }
-# A process's fields after its name, which may hold anything: $1 is its state.
-stat_of() {
-	s=$($B cat "/proc/$1/stat" 2>/dev/null) || return 1
-	echo "${s##*) }"
-}
-start_of() {
-	set -- $(stat_of "$1") || return 1
-	echo "${20}"
-}
-# Whether "pid.start" is a process that runs: the pid with that start time, not a zombie.
-alive() {
-	p=${1%%.*}
-	t=${1#*.}
-	digits "$p" && digits "$t" || return 1
-	set -- $(stat_of "$p") || return 1
-	[ "$1" != Z ] && [ "${20}" = "$t" ]
-}
-# A real folder of root's that no one else may write into.
-roots_alone() {
-	[ -d "$1" ] && [ ! -L "$1" ] || return 1
-	set -- $($B stat -c '%u %a' "$1")
-	[ "$1" = 0 ] || return 1
-	case "$2" in *[2367]? | *?[2367]) return 1 ;; esac
-}
+. "$HERE/state.sh"
 
-# The pid of the nest STATE/nest names, as <pid>.<start> and the inodes of its user and mount
-# namespaces, if that process still runs, still has those namespaces, and they are not the
-# caller's own: an inode number is given again once its namespace is gone.
-nest() {
-	[ -f "$STATE/nest" ] || return 1
-	read -r who users mounts rest <"$STATE/nest" || return 1
-	pid=${who%%.*}
-	digits "$pid" && digits "$users" && digits "$mounts" && [ -z "$rest" ] || return 1
-	alive "$who" || return 1 # (refuses a stale or own record)
-	[ "$users" != "$(ns_of $$ user)" ] && [ "$mounts" != "$(ns_of $$ mnt)" ] || return 1 # (refuses a stale or own record)
-	[ "$(ns_of "$pid" user)" = "$users" ] && [ "$(ns_of "$pid" mnt)" = "$mounts" ] || return 1
-	echo "$pid"
-}
-
-# The lock: STATE/lock is a link to a folder of the instance, lock.<pid>.<start> of the process
-# that made it, made in one step. A holder that is gone is followed by one claim in the folder,
-# claim.<n> a link naming its claimer as <pid>.<start>, also made in one step, so one claimer
-# alone follows each holder; a claim counts only while STATE/lock still names that folder.
-# Only the holder removes the link, so no one makes another meanwhile. Each link is made with -n:
-# ln would otherwise follow STATE/lock to its folder and make the new link inside it. Every try
-# that does not take the lock waits a little, and there are so many tries.
-me=
-inst=
-tries=0
-again() {
-	tries=$((tries + 1))
-	if [ "$tries" -ge 1200 ]; then
-		say "the nest is being made by process ${1%%.*}, which has not finished"
-		exit 125
-	fi
-	$B usleep 50000
-}
-# The last holder of the instance folder $1, in $holder: its maker, or its last claimer, whose
-# claim is claim.$n (none: n is 0). A claim is made only as the one after the holder found gone.
-holder_of() {
-	holder=${1##*/lock.}
-	n=0
-	while [ -L "$1/claim.$((n + 1))" ]; do
-		n=$((n + 1))
-		holder=$($B readlink "$1/claim.$n")
-	done
-}
-lock() {
-	me="$$.$(start_of $$)"
-	while :; do
-		$B mkdir -p "$STATE/lock.$me"
-		if $B ln -sn "lock.$me" "$STATE/lock" 2>/dev/null; then
-			inst="lock.$me"
-			return 0
-		fi
-		if ! inst=$($B readlink "$STATE/lock" 2>/dev/null); then
-			again "" # let go meanwhile
-			continue
-		fi
-		case "$inst" in
-		lock.*) ;;
-		*)
-			say "$STATE/lock is not a lock of this program's"
-			exit 125
-			;;
-		esac
-		holder_of "$STATE/$inst"
-		if ! alive "$holder"; then
-			# a folder its maker linked and did not make before it went is made for the claim
-			$B mkdir -p "$STATE/$inst" # (claim's folder)
-			if $B ln -sn "$me" "$STATE/$inst/claim.$((n + 1))" 2>/dev/null &&
-				[ "$($B readlink "$STATE/lock" 2>/dev/null)" = "$inst" ]; then
-				[ "$inst" = "lock.$me" ] || $B rmdir "$STATE/lock.$me" 2>/dev/null
-				return 0
-			fi
-		fi
-		again "$holder"
-	done
-}
-# Let go: first, while the lock is still held, so that no other folder can be the one STATE/lock
-# names, the folders of instances never linked whose last holder is gone; then the link, then
-# the instance's own folder.
-unlock() {
-	for left in "$STATE"/lock.*; do
-		[ -d "$left" ] && [ "${left##*/}" != "$inst" ] || continue
-		holder_of "$left"
-		alive "$holder" || $B rm -rf "$left"
-	done
-	$B rm -f "$STATE/lock"
-	$B rm -rf "$STATE/$inst"
-}
+# The pid of the nest STATE/nest records (state.sh recorded).
+nest() { recorded "$STATE/nest"; }
 
 # Make the nest and record it; its pid in $pid.
 make_nest() {
@@ -263,7 +178,7 @@ if ! roots_alone "$STATE"; then
 	exit 125
 fi
 if ! pid=$(nest); then
-	lock
+	lock 1200 "the nest is being made"
 	pid=$(nest) || make_nest || pid=
 	unlock
 	[ -n "$pid" ] || exit 125

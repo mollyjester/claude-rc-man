@@ -36,9 +36,10 @@ rcman from its web interface (see
 - **Access to the internet** while it runs, for the packages and the downloads
   below. Behind a firewall that limits outbound traffic, allow Ubuntu's package
   archive, `nodejs.org` and `github.com` (Node.js, uv, oauth2-proxy, and the sources
-  of the tools it builds), the npm and Python package registries, Docker Hub, the Claude Code
-  download address (`RCMAN_INSTALL_CLAUDE_DOWNLOAD`, below), and the hosts these
-  redirect to.
+  of the tools it builds), the npm and Python package registries, Docker Hub,
+  `download.docker.com` (Docker Engine's packages for the default workspace image),
+  the Claude Code download address (`RCMAN_INSTALL_CLAUDE_DOWNLOAD`, below), and the
+  hosts these redirect to.
 
 The installer installs the system packages Podman and the workspaces need
 (`PACKAGES` in `installer/install.py`) when they are missing; among them are
@@ -224,10 +225,17 @@ does not work.
      `/opt/rcman/tools`. They are root's, outside rcman's home, so that rcman cannot
      replace what every workspace mounts;
    - the default workspace image, Ubuntu with git, `gh`, Podman (with `crun`,
-     `catatonit`, `uidmap` and `passt`), what Claude Code needs and the tools a repository's
-     own setup commonly runs (`make`, Python's venv, `tar` with `xz`, `zip` and
-     `unzip`), from Ubuntu's packages as
-     they are when it is built, from
+     `catatonit`, `uidmap` and `passt`), `iproute2`, whose `ip` RootlessKit runs, what Claude
+     Code needs and the tools a repository's own setup commonly runs (`make`, Python's venv,
+     `tar` with `xz`, `zip` and `unzip`), from Ubuntu's packages as they are when it is
+     built, and Docker Engine (`docker-ce`, its CLI, `containerd.io`,
+     the buildx and compose plugins and the rootless extras) from Docker's own package
+     repository, each package at the version the file pins, with Docker's signing key checked
+     against the checksum the file holds. Docker's package source and key stay in the image,
+     so a workspace's own `apt-get update` reaches `download.docker.com` and an
+     `apt-get upgrade` there can move Docker's packages past the pinned versions. Nothing in
+     the image starts Docker's daemon: the first `docker` command of a user in a workspace
+     starts theirs, rootless (see [Docker Engine](workspaces.md#docker-engine)). It is built from
      `installer/workspace/Containerfile`, named after that file's
      content, so that a changed file makes a new image and workspaces made
      before keep theirs (see [Git](git.md#images)), until they are rebuilt; rcman
@@ -292,10 +300,23 @@ this machine is on, as rcman's own account could. If that matters, keep such ser
 on loopback, or limit what rcman's account (`rcman`) may connect to with the
 machine's firewall. The builder of a repository's devcontainer.json has the same
 network as a workspace, and so the same reach, and it runs the repository's own
-Dockerfile steps and feature scripts. A container started in a workspace shares the
+Dockerfile steps and feature scripts. A container Podman starts in a workspace shares the
 workspace's network, and so its reach, or, started with
 `podman run --network=pasta`, has a network of its own inside the workspace's,
 with the same reach.
+
+Docker Engine in a workspace (see [Docker Engine](workspaces.md#docker-engine)) runs
+rootless, in namespaces made from the workspace's own ids: the workspace's container gains no
+capability, device or privilege for it, and no Docker socket of this machine's reaches a
+workspace. Its containers have networks of their own, compose's among them, inside the
+workspace's network and with the same reach, but for the workspace's loopback, which they do
+not reach. A port one of them publishes is bound on the workspace's own addresses alone, so
+nothing outside the workspace reaches it but through the workspace's forwarded ports. Docker's
+networks need the kernel's bridge, veth and netfilter modules, which this machine's kernel loads
+when a workspace first asks for them; they stay loaded until it restarts, and their code is then
+reachable from every user namespace on the machine. Keep the kernel up to date. Anonymous pulls
+from Docker Hub in workspaces count against the limit Docker Hub sets for this machine's address,
+which every workspace and the installer share.
 
 So that a container started in a workspace can have a `/proc` of its own, the
 workspace's `/proc` is not covered where Podman would otherwise cover it. The kernel
@@ -305,6 +326,21 @@ still keeps its own files from a workspace: it cannot read the machine's memory
 those of its own namespaces. It can read what the kernel shows any user there: the
 header of `/proc/latency_stats`, its own keys in `/proc/keys`, and the descriptions
 of the machine's hardware in `/proc/acpi`, `/proc/bus`, `/proc/irq` and `/proc/scsi`.
+
+So that a container started in a workspace can name its own UTS namespace, a workspace may
+call `sethostname` and `setdomainname`; the kernel still refuses it a name for the workspace's
+own.
+
+So that Podman in a workspace can stop or remove a container while a command run in it with
+`podman exec` is recorded, a workspace may call `open_by_handle_at`, which Podman's own seccomp
+profile allows only with a capability a workspace never has. This loosens one layer of defence:
+Podman's profile keeps the call from containers because of the "shocker" escape, in which a
+container read files of its host by opening them by handle. The kernel's own check still holds.
+Without that capability in the machine's own user namespace, which a rootless workspace never
+has, the kernel opens by handle only a process the workspace can already see, a namespace the
+workspace is in, or a directory beneath one the workspace already holds, in namespaces of its
+own. That is nothing it could not open by path, and opening files of the machine by handle
+stays refused.
 
 Every workspace is given `/dev/net/tun`, the device pasta needs for a container
 started in it with `podman run --network=pasta`, so the workspace's user can make
@@ -508,8 +544,8 @@ To upgrade, run `sudo ./install.sh` again from the dedicated clone: it pulls
 `main` and installs it; where you have turned it on, an administrator can do the
 same from rcman's web interface (see
 [Upgrading from the web interface](#upgrading-from-the-web-interface)). rcman restarts, which takes a moment; the workspaces and
-their servers keep running, since they live in rcman's Podman and not in
-`rcman.service`. Where the upgrade changes rcman's site block, the installer restarts Caddy
+their servers keep running, with the Docker daemons and containers in them, since they live in
+rcman's Podman and not in `rcman.service`. Where the upgrade changes rcman's site block, the installer restarts Caddy
 (see [Caddy](#caddy)), and every site of that Caddy stops for a moment. An upgrade that needs a range of subordinate ids rcman's account
 does not have yet is the one thing that would stop servers, and the installer
 refuses it while a container runs, with the commands to stop them (see step 4
@@ -529,7 +565,9 @@ Run the installer again after upgrading Podman, or Ubuntu's
 profile is derived from it when the installer runs, and an upgrade of it leaves the one
 in the tools as it was.
 rcman says so in the [system journal](journal.md) each time it starts while the two
-differ; workspaces are made with the profile there until the installer runs again. If
+differ; workspaces are made with the profile there until the installer runs again, and a
+workspace keeps the profile its container was made with until its container is made again, as
+at a rebuild (see [Rebuilding a workspace](devcontainer.md#rebuilding-a-workspace)). If
 the profile is missing from the tools, no workspace can be made until the installer
 runs again.
 

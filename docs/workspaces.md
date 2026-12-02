@@ -257,7 +257,8 @@ workspace's container is not there.
 **Rebuild** asks first, and says what happens. The image is pulled or built while everything
 in the workspace keeps running; only then is its server stopped, its container made again and
 its server started again. A rebuild ends the terminal, the downloads and uploads under way, every process in the workspace, those
-started with `nohup` or `setsid` too, the containers running inside it, what is in `/tmp`, the
+started with `nohup` or `setsid` too, the containers running inside it (Docker's first, stopped
+cleanly, as a [Stop](#stopping-and-starting-a-workspace) stops them), what is in `/tmp`, the
 container's own files, and what the repository's create commands installed outside the
 workspace's files. It keeps the files in the workspace — the work folder, your home, Claude's
 settings and what Podman stored inside it — your Claude sign-in and git. The repository's
@@ -288,7 +289,9 @@ stops it at once, without asking. What is lost and what is kept:
 - It ends every process in the workspace, those started with `nohup` or `setsid` too, the
   terminal's shell, the downloads and uploads under way (see [Files](#files)) and the containers
   running inside the workspace, and closes its forwarded ports until it is started again. Its server is stopped first,
-  as its own **Stop** stops it, so that its sessions are kept.
+  as its own **Stop** stops it, so that its sessions are kept. Then Docker's daemons are
+  stopped, before the container: Docker stops its containers as `docker stop` does, so that
+  what they do when they are told to stop is done (see [Docker Engine](#docker-engine)).
 - It keeps the files in the workspace — the work folder, your home, Claude's settings, what
   Podman stored inside it and what is in `/tmp` — the image the workspace is made from, and the
   server's Claude sessions.
@@ -331,7 +334,9 @@ the container.
 
 What runs on the port must listen on `127.0.0.1` or `0.0.0.0` in the workspace, not on IPv6
 only, and serve plain http. A change to `forwardPorts` takes effect at the next
-[rebuild](#the-container-card-and-rebuilding). What a repository may ask for, and what follows
+[rebuild](#the-container-card-and-rebuilding). A port a Docker Engine container publishes is on
+the workspace's own addresses, and can be listed in `forwardPorts` like any other (see
+[Docker Engine](#docker-engine)). What a repository may ask for, and what follows
 for the machine, is in [Forwarded ports](devcontainer.md#forwarded-ports).
 
 ### Files
@@ -352,7 +357,8 @@ being stopped or having its container made again, the tab says so in place of th
 - What is shown. Every folder and file from the top of the workspace's files down, the work
   folder among them, but for the folders rcman keeps at the top: Claude's settings (`claude`),
   the home of the programs rcman runs there (`home`) and the storage of the containers you run in
-  the workspace (`containers`). These are not listed, and they are refused for listing,
+  the workspace (`containers`). Docker Engine's storage is in these too: root's in `containers`,
+  another user's under their home in `home`. These are not listed, and they are refused for listing,
   downloading and uploading, however a path or a link reaches into them, as is anything outside
   the workspace's files. A link is listed, and followed only where its target stays among the
   files shown. A folder lists its folders first, then the rest, each by name, up to the number
@@ -387,11 +393,13 @@ Every download and upload is recorded in the [audit trail](audit.md), as it is l
 
 ## Containers
 
-A workspace made from the default image has Podman: `podman` and `docker`, both the same Podman,
+A workspace made from the default image has two engines, each with storage of its own:
+`podman` is Podman, and `docker` is Docker Engine (see [Docker Engine](#docker-engine)). Both
 are on the PATH of the workspace's terminal, of Claude and of what Claude runs, right after
-Claude's own folder and before the image's own programs; `docker compose` is not offered. In a
-workspace whose image has no Podman, `podman` and `docker` run the image's own program of that
-name, the next one on the PATH, where it has one. As root, the workspace's own user in the default image, Podman runs in a user
+Claude's own folder and before the image's own programs. In a workspace whose image has no
+Docker Engine, `docker` is the same Podman as `podman`, and `docker compose` is not offered;
+in one whose image has no Podman, `podman`, and `docker` where it is not Docker Engine, run the
+image's own program of that name, the next one on the PATH, where it has one. As root, the workspace's own user in the default image, Podman runs in a user
 and mount namespace the workspace makes for itself, so its mounts never reach what rcman runs
 there; a user who is not root runs it rootless. What it stores is in the workspace's volume.
 In an image of a repository's own, a user who is not root runs Podman when the image gives them
@@ -400,13 +408,13 @@ subordinate ids among the workspace's own ids (`/etc/subuid` and `/etc/subgid`) 
 (`setcap cap_setuid+ep` and `cap_setgid+ep`), as the default image does; a capability set
 while rcman builds the image holds in the workspace.
 
-- A container started in a workspace is no boundary inside it: it shares the workspace's
+- A container Podman starts in a workspace is no boundary inside it: it shares the workspace's
   network, and the workspace's user can reach whatever it holds. One started with
   `--network=pasta`, where the workspace's image has `passt`, as the default image does, has a
   network of its own inside the workspace's, which reaches what the workspace reaches.
-- Publishing a port, with `-p`, `--publish` or `-P`, publishes nothing: a container that shares
+- Publishing a port with Podman, with `-p`, `--publish` or `-P`, publishes nothing: a container that shares
   the workspace's network listens on the workspace's own ports, so one listening on port 8000 is
-  at `localhost:8000`, and two cannot listen on the same port. `podman` and `docker` say so when
+  at `localhost:8000`, and two cannot listen on the same port. `podman`, and `docker` where it is Podman, say so when
   asked to publish, and that a port listed in `forwardPorts` is opened from the workspace's page
   (see [Ports](#ports)), unless `--network` or `--net` names a network other than `host`, or
   `--pod` or `--pod-id-file` names a pod, and run the container as asked. A container's port
@@ -424,10 +432,76 @@ while rcman builds the image holds in the workspace.
   [The Container card and rebuilding](#the-container-card-and-rebuilding)); an empty workspace,
   which cannot be rebuilt, gets one by a new workspace made in its place.
 - `podman` and `docker` say so where they cannot run: in a workspace whose image has no Podman
-  and no `podman` or `docker` of its own, and in one whose container was made without what
+  and no `podman` or `docker` of its own (nor, for `docker`, Docker Engine), and in one whose container was made without what
   Podman needs there. A workspace keeps the image and the container it was made with until it is
   rebuilt: rebuild it, with its `devcontainer.json` naming the default image or another image with
   Podman, or, for an empty workspace, make a new workspace in its place.
+
+### Docker Engine
+
+Where the workspace's image has Docker Engine (`/usr/bin/dockerd`, `/usr/bin/docker` and
+`/usr/bin/rootlesskit`), as the default image has, `docker` runs Docker's own CLI against a
+daemon of the user who calls it: `docker version` names a Docker Engine server. It is for a
+repository that builds and runs with Docker itself: BuildKit with `--secret`, `docker compose`
+stacks, and Docker's own output.
+
+- **Rootless.** Each user's daemon runs in RootlessKit, in user, mount and network namespaces
+  made from the workspace's own ids. The workspace's container gains no capability and is not
+  privileged, and no Docker socket of the machine's reaches it. Root's daemon uses subordinate
+  ids that `docker` derives from the workspace's own ids, every one but root's, and writes to
+  `/etc/subuid` and `/etc/subgid` where root has none there; they overlap the subordinate ids of
+  the workspace's other users. As Podman's, Docker's containers are no boundary inside the
+  workspace: root in one is the user whose daemon runs it.
+- **Started on first use.** The first `docker` command of a user after the workspace starts
+  starts that user's daemon, which takes a moment; nothing starts it when the workspace starts.
+  It is no process of the terminal, server or command that started it, so closing the terminal
+  or stopping the Claude server does not end it: it ends when the workspace is stopped, rebuilt
+  or deleted, or the machine restarts.
+  Containers whose restart policy says so come back with the daemon. A `docker` run with
+  `DOCKER_HOST`, or a `DOCKER_CONTEXT` other than `default`, set uses the daemon it names and
+  starts none.
+- **Stopped cleanly.** A [Stop](#stopping-and-starting-a-workspace) or a
+  [Rebuild](#the-container-card-and-rebuilding) of the workspace stops every user's daemon
+  first, and Docker stops its containers as `docker stop` does, each sent its stop signal and
+  given its stop timeout, within the daemon's shutdown timeout. rcman waits for that a little
+  longer than Docker's default shutdown timeout: a longer `shutdown-timeout` set in a user's
+  `daemon.json` is cut short, and what still runs ends with the container. The first `docker`
+  command after the workspace is started or rebuilt starts the daemon again, with its images,
+  containers and volumes as they were. An upgrade of rcman stops no daemon. A restart of the
+  machine, or the workspace's deletion, ends Docker's containers without telling them to stop,
+  as a power cut would.
+- **Networks and ports.** Docker's containers get networks of their own, compose's among them,
+  which reach what the workspace reaches but not its loopback. A port published with `-p`, such
+  as `-p 127.0.0.1:5433:5432` or `-p 8077:8069`, is on all of the workspace's own addresses, so
+  it is at `localhost:5433` in the workspace and can be listed in `forwardPorts` (see
+  [Ports](#ports)); nothing outside the workspace reaches it otherwise. Privileged ports, those
+  below the kernel's `net.ipv4.ip_unprivileged_port_start`, cannot be published.
+- **Limits.** Docker's processes, the daemon's among them, are the workspace's own, and count
+  against its memory, CPU and process limits (see [Limits](users.md#limits)). Docker runs
+  without a cgroup driver here, so no limit is set on one of its containers apart from its
+  workspace's: `--memory` is accepted and ignored, and other resource options may be
+  refused.
+- **Storage.** Root's images, containers, volumes and build cache are in the workspace's volume,
+  in the hidden `containers` folder; another user's are in Docker's rootless default under
+  their `HOME`, in the hidden `home` folder (see [Files](#files)). They outlive a stop and a
+  start and a rebuild, and go when the workspace is deleted. They count against no limit, as
+  Podman's do.
+- **Two engines.** Docker's and Podman's images and containers are apart. Images and
+  containers made with `docker` in a workspace rebuilt onto an image with Docker Engine, while
+  `docker` was Podman there, are still there, under `podman`.
+- **A user's own settings.** A user's own `~/.config/docker/daemon.json` is read as Docker reads
+  it, but a key there that `docker` also sets, such as `default-runtime` or `data-root`, stops
+  the daemon with Docker's own error, which `docker` shows.
+- **When it does not start**, `docker` says so with the last lines of the daemon's log
+  (`rcman-dockerd.log` in its data root) and what it needs: for a user who is not root,
+  subordinate ids among the workspace's own ids; `newuidmap` and `newgidmap` with their
+  capabilities; and `crun`. With `dockerd` but no `rootlesskit` in the image, `docker` says that RootlessKit is
+  needed (`docker-ce-rootless-extras`). An image of a repository's own gets Docker Engine as
+  [Docker Engine in an image of your own](devcontainer.md#docker-engine-in-an-image-of-your-own)
+  says.
+- **An image without Docker Engine** after a rebuild leaves Docker's data in the volume. Root
+  can remove it; another user's holds files of their subordinate ids, which they remove before
+  the rebuild, with Docker or with `rootlesskit rm -rf` of the folder.
 
 ## What Claude is told in a workspace
 
@@ -450,8 +524,18 @@ Every workspace's sessions are told:
   you alone, at the address the workspace's page shows, when an administrator has turned port
   forwarding on, and that what serves them is to listen on `127.0.0.1` or `0.0.0.0`, not on IPv6
   only (see [Ports](#ports));
-- that containers share the workspace's network, so publishing a port publishes nothing (see
-  [Containers](#containers));
+- that Podman's containers share the workspace's network, so publishing a port with `podman`
+  publishes nothing (see [Containers](#containers));
+- that where `docker version` names a Docker Engine server, or `/usr/bin/dockerd`,
+  `/usr/bin/docker` and `/usr/bin/rootlesskit` are all there, `docker` is Docker Engine,
+  started by the first `docker` command: its containers have networks of their own and do not
+  reach the workspace's own `localhost`, a port it publishes is on the workspace's own
+  addresses and can be listed in `forwardPorts`, privileged ports cannot be published, `docker compose` and
+  `docker build --secret` work, `--memory` is ignored and other resource options may be
+  refused, and its images are apart from
+  Podman's, with those made earlier with `docker` under `podman`; and that elsewhere `docker`
+  is Podman, or the image's own `docker` where the image has no Podman (see
+  [Docker Engine](#docker-engine));
 - that memory, CPU and processes may be limited.
 
 They are also told where the description of the environment that Claude Code's Remote Control
@@ -467,8 +551,8 @@ What else a session is told depends on the workspace's image:
   registry (see
   [The image](devcontainer.md#the-image)). Sessions are told that `gh` is there with your
   GitHub token, to be used for GitHub work rather than GitHub's tools for Claude (see
-  [gh](git.md#gh)), which tools the image has, that a container started with
-  `--network=pasta` has a network of its own, and that anything else can be installed with
+  [gh](git.md#gh)), which tools the image has, Docker Engine with Compose and buildx among
+  them, that a Podman container started with `--network=pasta` has a network of its own, and that anything else can be installed with
   `apt-get`.
 - **An older default image without that label**, which a workspace made from it keeps until it
   is rebuilt: that `gh` is there, but not which tools the image has.

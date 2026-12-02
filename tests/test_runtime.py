@@ -875,6 +875,74 @@ def test_the_record_folder_check_finds_a_wrapper_that_keeps_its_record_elsewhere
     assert wrapper_state(planted) == ["/run/elsewhere"] != [rt.ROOT_PODMAN_STATE]
 
 
+def exposed(path: str, layout: rt.Layout) -> bool:
+    """Whether ``path`` would be listed in the Files tab, or is in the work folder: anywhere
+    but in one of the volume's folders ``layout.hidden`` names."""
+    from pathlib import PurePosixPath
+
+    found = PurePosixPath(path)
+    if not found.is_relative_to(layout.volume) or found.is_relative_to(layout.work):
+        return True
+    return found.relative_to(layout.volume).parts[0] not in layout.hidden
+
+
+def test_dockers_data_roots_and_state_folders_are_rcmans_and_hidden_from_the_files_tab():
+    """docker.sh's folders as it chooses them for root and for a user who is not root, whose
+    HOME is the workspace's, as every program rcman starts there has it."""
+    from tests.test_podman_wrapper import launcher
+
+    layout = rt.PODMAN_LAYOUT
+    shown = launcher(
+        f'docker_where 0; echo "$dstate $data"; HOME={layout.home}; docker_where 1000;'
+        ' echo "$dstate $data"; echo "$TMP"'
+    )
+    assert shown.returncode == 0 and shown.stderr == "", shown
+    root, user, tmp = shown.stdout.splitlines()
+    (root_state, root_data), (user_state, user_data) = root.split(), user.split()
+    assert root_data == rt.DOCKER_ROOT_DATA
+    assert root_state == f"{rt.ROOT_PODMAN_STATE}/docker"
+    assert user_state == f"{tmp}/rcman-docker-1000"
+    assert user_data.startswith(f"{layout.home}/")
+    assert not exposed(root_data, layout) and not exposed(user_data, layout)
+    # planted: a data root in the work folder, and one at the volume's top, are found
+    assert exposed(f"{layout.work}/docker", layout) and exposed(f"{layout.volume}/docker", layout)
+
+
+def test_dockers_daemons_are_ended_by_the_tools_script_as_the_containers_root_in_a_bound(
+    tmp_path, monkeypatch
+):
+    """daemons.sh, where the installer writes it, run by the mounted busybox's shell as the
+    container's root, within DAEMONS_STOP_SECONDS: beyond daemons.sh's own wait, in hundredths
+    of a second, which is beyond dockerd's shutdown timeout as its recorded help gives it."""
+    import re
+
+    from installer import install as ins
+
+    recorder = Recorder(tmp_path, {})
+    runtime = podman_runtime(tmp_path, recorder)
+    limits, real = [], runtime._podman
+
+    def podman(*args, **more):
+        limits.append(more.get("timeout"))
+        return real(*args, **more)
+
+    monkeypatch.setattr(runtime, "_podman", podman)
+    runtime.stop_daemons("rcman-ws-7")
+    script = f"{rt.TOOLS_MOUNT}/{ins.PODMAN_TOOLS}/{ins.PODMAN_DAEMONS_SH}"
+    busybox = f"{rt.TOOLS_MOUNT}/bin/busybox"
+    assert [c[3:] for c in recorder.calls()] == [
+        ["exec", "--user=0", "rcman-ws-7", busybox, "sh", script, "stop"]
+    ]
+    assert limits == [rt.DAEMONS_STOP_SECONDS]
+    dockerd = (REPO / "tests" / "fakes" / "docker-help" / "dockerd.txt").read_text()
+    shutdown = re.search(r"--shutdown-timeout int\s+Set the default shutdown\s+timeout "
+                         r"\(default (\d+)\)", dockerd)  # fmt: skip
+    daemons = (WRAPPER_SOURCE.parent / ins.PODMAN_DAEMONS_SH).read_text()
+    waits = re.search(r"^DAEMONS_STOP_HUNDREDTHS=(\d+)$", daemons, re.MULTILINE)
+    assert shutdown and waits, "the help and the script give them"
+    assert int(shutdown.group(1)) < int(waits.group(1)) / 100 < rt.DAEMONS_STOP_SECONDS
+
+
 # --- the podman and docker wrappers are on every workspace's PATH ------------------------------
 
 PODMAN_BIN = f"{rt.TOOLS_MOUNT}/podman/bin"

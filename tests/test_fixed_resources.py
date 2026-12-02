@@ -179,6 +179,17 @@ EXEMPT = {
         "the folder held folders are made in, named as the bound no removal may leave;"
         " nothing is made at the path itself"
     ),
+    **{
+        ("tests/container/test_docker_in_podman.py", "", text): (
+            "a port in the workspace's own network namespace alone, on the product's network:"
+            " nothing outside that workspace can hold it"
+        )
+        for text in (
+            'f"127.0.0.1:{PORT}:{SERVED}"',
+            'f"http://127.0.0.1:{PORT}/"',
+            'f"busybox httpd -f -p {SERVED} -h /www"',
+        )
+    },
 }
 
 

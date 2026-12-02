@@ -22,7 +22,7 @@ from rcman import devcontainer as dc
 from rcman import runtime as rt
 from rcman import workspaces as ws
 
-from tests.conftest import as_user, changing, ended, host_runtime, signed_in
+from tests.conftest import as_user, changing, ended, host_runtime, recorded_steps, signed_in
 from tests.git_fixtures import fixture_git, make_repo
 from tests.test_clone import ALICE, cloned, entry, row
 from tests.test_devcontainer_flow import (
@@ -263,12 +263,13 @@ def images_lock_held_when_the_request_asks(
 
 
 def test_a_rebuild_makes_the_container_again_from_the_new_image_on_the_same_volume(
-    client, runtime, publish, settings
+    client, runtime, publish, settings, monkeypatch
 ):
-    """Once confirmed: the container made again from the new image on the same volume, every
-    create command run again and then postStart, the new plan and digest stored, the server
-    that was running started again, the old image collected, and the rebuild audited as the
-    person's with the workspace's name."""
+    """Once confirmed: Docker's daemons ended before the old container is discarded, the
+    container made again from the new image on the same volume, every create command run again
+    and then postStart, the new plan and digest stored, the server that was running started
+    again, the old image collected, and the rebuild audited as the person's with the
+    workspace's name."""
     found = made(client, publish)
     keep_work(runtime, found)
     signed_in(client.app, found, trusted=True)
@@ -286,7 +287,9 @@ def test_a_rebuild_makes_the_container_again_from_the_new_image_on_the_same_volu
         ),
     )
     commands = len(ran(runtime))
+    steps = recorded_steps(runtime, monkeypatch)
     done = rebuilt(client, found["id"])
+    assert steps[:2] == [("stop_daemons", name_of(found)), ("discard", name_of(found))]
     assert done["state"] == "ready" and done["rebuild"] == {
         "state": None,
         "log": None,
@@ -437,13 +440,18 @@ def failed_by_its_command(client, publish) -> dict:
     return found
 
 
-def test_a_workspace_failed_by_its_command_is_rebuilt_and_ready(client, runtime, publish, settings):
+def test_a_workspace_failed_by_its_command_is_rebuilt_and_ready(
+    client, runtime, publish, settings, monkeypatch
+):
     failed = failed_by_its_command(client, publish)
     assert row(settings, failed["id"])["failure"] == "hook_failed"  # the kind is recorded
     keep_work(runtime, failed)
     assert entry(client, failed["id"])["rebuildable"] is True
     rewrite(runtime, failed, to(postCreateCommand="echo now-it-works"))
+    steps = recorded_steps(runtime, monkeypatch)
     done = rebuilt(client, failed["id"])
+    # Docker's daemons are ended before the container it kept is discarded
+    assert steps[:2] == [("stop_daemons", name_of(failed)), ("discard", name_of(failed))]
     assert (done["state"], done["error"]) == ("ready", None)
     now = row(settings, failed["id"])
     assert now["failure"] is None and now["log"] is None and now["rebuild_state"] is None

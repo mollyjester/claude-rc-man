@@ -184,7 +184,37 @@ runuser -u rcman -- env -i PATH=/usr/bin:/bin HOME=/var/lib/rcman \
     has been built and a nested `--network=pasta` run has worked in a workspace,
     `journalctl -k | grep 'apparmor="DENIED"'` prints nothing. Only a real machine shows
     this: a throwaway in a container of Docker Desktop has no AppArmor of Ubuntu's.
-22. **Removal, on a spare machine.** Follow
+22. **Docker Engine in workspaces.** What [Docker Engine](../docs/workspaces.md#docker-engine)
+    says, on a real installation: with the host's own AppArmor, the product's id range, images
+    pulled from Docker Hub and rcman's own Stop, Rebuild and upgrade, which the container tests
+    do not have:
+    - **The default image, as root.** In a new workspace's **Terminal** tab, `docker version`
+      names a Docker Engine server; `docker build --secret` of a Dockerfile that starts with
+      `# syntax=docker/dockerfile:1` and reads the secret in a `RUN --mount=type=secret` step
+      works; a compose stack pulled from Docker Hub, with a service that publishes a port on
+      `127.0.0.1`, comes up with `docker compose up -d --wait`, and `curl` in the workspace
+      reaches the port. `journalctl -k | grep 'apparmor="DENIED"'` on the host prints nothing.
+    - **A repository's own image, as a user who is not root.** A colleague clones a repository
+      whose devcontainer.json builds an image of its own with Docker Engine, `crun` and the rest
+      as [Docker Engine in an image of your own](../docs/devcontainer.md#docker-engine-in-an-image-of-your-own)
+      says, with a `remoteUser` who is not root (`vscode`, say) given subordinate ids among the
+      workspace's ids, and lists in `forwardPorts` a port its compose stack publishes on
+      `127.0.0.1`. In the workspace's **Terminal** tab, as that user, `docker version` names a
+      Docker Engine server, `docker compose up -d --wait` brings the stack up, and the port,
+      opened by its owner from the **Ports** card, answers.
+    - **Not the terminal's or the server's.** Close the Terminal tab and stop the Claude
+      server: `docker ps` still lists the stack.
+    - **A Stop and a Start.** In each of the two workspaces, run a container that writes a file
+      into a folder of the workspace when it is sent SIGTERM:
+      `docker run -d --restart unless-stopped -v "$PWD/out:/out" busybox sh -c "trap 'touch /out/stopped; exit' TERM; tail -f /dev/null & wait"`.
+      Stop the workspace and start it: the file is there,
+      `journalctl -u rcman` has no "Docker's daemons were not ended", no daemon runs until the
+      first `docker` command, which starts it again, the images are still listed, and the
+      container is running again.
+    - **A Rebuild.** The same with a Rebuild of the repository's workspace, the file removed
+      first: it is there again after the Rebuild, the journal has no such line, and the images
+      are still listed.
+23. **Removal, on a spare machine.** Follow
     [Removing rcman](../docs/installation.md#removing-rcman): the commands that check that
     nothing is left print nothing, Caddy restarts and still serves its other sites, and
     the packages and the operator's accounts are as they were.
@@ -224,14 +254,20 @@ and a limit set on one workspace (see [Limits](../docs/users.md#limits)):
 ## Servers surviving an rcman upgrade
 
 Needs a second release to install. With a server in the middle of a conversation,
-and a workspace's **Terminal** tab open with `sleep` running in its shell:
+a workspace's **Terminal** tab open with `sleep` running in its shell, and, in a workspace
+of the default image, a container running in Docker Engine (`docker run -d`):
 
 1. Write down the container ids and start times of the workspaces, and the server
-   pids, and which Claude Code version is approved.
+   pids, and which Claude Code version is approved; and, in the workspace with Docker,
+   root's daemon's record (`cat /run/rcman-podman/docker/rootlesskit`, its RootlessKit's
+   pid and start time) and the Docker container's id and start time (`docker ps`,
+   `docker inspect`).
 2. Run `sudo ./install.sh`.
 3. The container ids, the start times and the server pids are the same as
    before, the session stays attached in claude.ai/code and answers the next
-   message, and the approved version is the one written down.
+   message, and the approved version is the one written down. In a new Terminal tab of the
+   workspace with Docker, the daemon's record and the Docker container's id and start time are
+   the ones written down.
 4. The Terminal tab says rcman is restarting and offers **Reconnect**, and neither the
    shell nor its `sleep` is left in the workspace (`podman top` as `rcman`).
 5. On the host's own Podman: as `rcman`, `podman images -a --format json` gives each image
