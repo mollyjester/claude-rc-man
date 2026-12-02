@@ -492,7 +492,9 @@ shells, one per workspace (`Terminals`, `app.state.terminals`).
   session (`end_leader`): SIGHUP to every process in it, then SIGKILL, by the leader its
   pidfile named when it opened, which closing the pty may have ended already (see
   [runtime.md](runtime.md#the-terminals-shell)). A process that left the session, as `setsid`
-  or a daemon does, is not the terminal's.
+  or a daemon does, is not the terminal's. The shell's exit code, which the `exit` frame
+  carries, is taken from the program once it has ended, since the pty's end can be read before
+  the exit is reported.
 - **uvicorn.** uvicorn speaks WebSocket only through a package it does not depend on itself;
   rcman depends on `websockets`. uvicorn's `auto` picks `WEBSOCKETS`, the implementation over it,
   already; `--ws` names it all the same in the unit's `ExecStart`, so that which one runs is

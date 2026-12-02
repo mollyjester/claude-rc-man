@@ -237,6 +237,8 @@ class Terminal:
         self.master: int | None = None
         # Why it was ended, or None while it was not, or for a shell that ended by itself.
         self.reason: str | None = None
+        # The shell's own exit code: from the program's exit, or from the cleanup, which waits
+        # for that exit when the pty's end was read before the exit was reported.
         self.exit_code: int | None = None
         # The shell's id and start time, as its pidfile gave them once it was written.
         self.leader: tuple[int, int] | None = None
@@ -352,6 +354,8 @@ class Terminal:
                 self._writable.set_result(None)
             os.close(fd)
         await self._end_program()
+        if self.exit_code is None and self.reason is None and self.process is not None:
+            self.exit_code = self.process.returncode
         try:
             await asyncio.to_thread(self._end_session)
         except Exception as error:  # noqa: BLE001 - a workspace that is gone has nothing left
