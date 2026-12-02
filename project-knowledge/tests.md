@@ -741,7 +741,8 @@ doubles' hang bound, a notify, a set and an advance ending a wait, and their reg
 run's reports, paths, `scrub` and stems; held folders refused outside `/tmp`, the next run
 clearing a killed run's folders and tmux servers and leaving a live run's alone, another
 program's listener passed over, and a removal following no link; the tests' engine keeping its
-storage in its own folder and removed whole after a run that ends or is killed; and the
+storage and its pause process in its own folder and removed whole after a run that ends or is
+killed; and the
 stand-ins for GitHub, github.com and `systemctl`, the collection, the snapshot, the edit-time
 hook and the screenshots' world. Given up: every other spelling of a timing form, each tier's
 and each named pattern's own twins; the hang guard ending a test whose stop of its processes or
@@ -752,8 +753,9 @@ refusals; reports read only once complete, a planted script's report, and each u
 by one; the sweep of a socket another program listens on anywhere in a folder, a `kill-server`
 that does not return, a tmux replaced on disk, a socket gone meanwhile, a folder without a lock
 file, what cannot be removed, and the lock file taken last; an engine killed during a build or
-left with a mount in its storage, the unmounting passes, a process it may not signal and a pid
-given again; a run killed with SIGTERM; the stand-in GitHub's addresses with and without `.git`,
+left with a mount in its storage or a `pause.pid` that names no process of its own, the
+unmounting passes, a process it may not signal and a pid given again, and the folder `usable`
+asks in going; a run killed with SIGTERM; the stand-in GitHub's addresses with and without `.git`,
 a wrong token, a credential stored for github.com, and a listening socket it is handed; the
 snapshot from a clone or a worktree elsewhere, its folder modes, an inherited `GIT_DIR` and a
 global or personal ignore file; a worktree mounted as it is in a container; the collection's
@@ -787,23 +789,39 @@ and storage of its own given by flags (rootless Podman reads the places of no ot
 storage.conf), in a held folder under `/tmp` short enough for the run folder Podman takes
 (`RUNROOT_MAX`). Its service and its own podman calls run in that folder, never the
 repository: conmon, which the service starts, writes a file named `oom` into the folder it
-was started in when it sees an out-of-memory kill. The `podman_service` fixture in
-`tests/conftest.py` starts one for the session; it skips where the user's rootless Podman
-cannot run, unless
-`RCMAN_REQUIRE_CONTAINER=1`. Removing an engine removes its containers and volumes, stops its
-service and every process of the user's that names its folder (conmon among them) with every process
-below them (a build's RUN among them; one whose service died before it is below nothing that
-names the folder, and is not found; one the user may not signal is left and said on stderr, and
-one whose start time is no longer the one read, its pid given again, is passed over), then, as root of the user's rootless namespace, which every
-`podman unshare` enters and where the engine's mounts are, unmounts what is still mounted below the
-folder, reading the mounts again after each pass, since mounts stack, until none is left there, a
-pass unmounts nothing, or `UNMOUNT_PASSES` passes have run, and says what is left with why its last
-unmount failed (a killed engine leaves its storage's mounts there, the layer of a build's working
-container among them, which `podman rm --all` does not remove) and empties its storage; one a killed
-run left is removed by the next run that starts one. `tests/test_podman_service.py` holds an
-engine's storage in its own folder, its service and its own podman calls run there, and an
-engine removed whole, with its processes and its folder, when its run ends and when the next run
-finds it killed with a container running. Every module
+was started in when it sees an out-of-memory kill. They run with a runtime folder
+(`XDG_RUNTIME_DIR`) of the folder's own, never the caller's, so the user namespace rootless
+Podman makes, the pause process that holds it (`catatonit -P`) and the `pause.pid` that names
+that process are the engine's own, and go with it; the user's own runtime folder and pause
+process are neither read nor touched. A podman that reaches the engine's socket with an
+environment of its own, the product under test among them, keeps that environment's runtime
+folder, and so may still make an empty `/tmp/storage-run-$UID`, with no pause process, where
+that environment names none. The `podman_service` fixture in `tests/conftest.py` starts one for the session;
+first it asks, with `podman unshare true` run as an engine's podman runs, in a held folder of
+its own (`usable`, `USABLE_PREFIX`) that goes afterwards with the pause process the asking
+made, whether the user's rootless Podman can run, and skips where it cannot, unless
+`RCMAN_REQUIRE_CONTAINER=1`. Removing an engine first deletes a `pause.pid` that names no process
+of the folder's, so that podman makes the namespace afresh rather than join through it; then it
+removes its containers and volumes, stops its service and every process of the user's whose
+command line names its folder (conmon among them) with every process below them (a build's RUN
+among them; one whose service died before it is below nothing that names the folder, and is not
+found; one the user may not signal is left and said on stderr, and one whose start time is no
+longer the one read, its pid given again, is passed over), then, as root of the engine's own user
+namespace, which its pause process holds, every `podman unshare` given its runtime folder joins,
+and where the engine's mounts are, unmounts what is still mounted below the folder, reading the
+mounts again after each pass, since mounts stack, until none is left there, a pass unmounts
+nothing, or `UNMOUNT_PASSES` passes have run, and says what is left with why its last unmount
+failed (a killed engine leaves its storage's mounts there, the layer of a build's working
+container among them, which `podman rm --all` does not remove) and empties its storage; last,
+after its last podman call, it stops every process of the user's that names the folder by
+command line or by environment, with every process below them, by the same rule: its pause
+process, which names it only in its environment, among them, and any other process whose
+environment names it, a shell that exported the engine's socket say. Then the folder goes. One
+a killed run left is removed by the next run that starts one. `tests/test_podman_service.py`
+holds an engine's storage in its own folder, its service and its own podman calls run there,
+its pause process its own, named by the `pause.pid` in its own runtime folder, and an engine
+removed whole, with its processes and its folder, when its run ends and when the next run finds
+it killed with a container running. Every module
 of `tests/container/` is collected wherever the suite runs, and every test in it uses the engine,
 so carries the container marker; `tests/test_conftest.py` holds every module to that, with a
 twin.
@@ -1024,7 +1042,8 @@ a test makes depends on its own run to remove it:
   `~/.cache/rcman-test/` is removed by none of these but by its own code
   ([The container suites](#the-container-suites)).
 - An engine a killed run left is removed by the next run that starts one, with
-  every container and volume in it and whatever is still mounted in its storage (see
+  every container and volume in it, whatever is still mounted in its storage and its pause
+  process, and the folder `usable` asks in, with its pause process, by the next run that asks (see
   [The container suites](#the-container-suites)); the processes of the engine
   it kills are waited on until none is running, by the same rule as a killed
   run's (below).

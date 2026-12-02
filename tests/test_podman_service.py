@@ -1,5 +1,5 @@
-"""tests/podman_service.py: the tests' engine, the user's rootless Podman on a socket and a storage
-of its own, and what is left of one a run did not end."""
+"""tests/podman_service.py: the tests' engine, the user's rootless Podman on a socket, a storage
+and a runtime folder of its own, and what is left of one a run did not end."""
 
 from __future__ import annotations
 
@@ -111,7 +111,9 @@ def test_an_engine_that_ends_leaves_no_process_and_no_folder(podman_service):
                 "run", "-d", "localhost/bb", "busybox", "sleep", f"{3 * tier_guard():g}"
             )
             assert ran.returncode == 0, ran.stderr
-            assert ps._processes_naming(folder)  # positive control
+            # positive control: its pause process is its own, in its own runtime folder, and found
+            pause = ps._parts(folder)["runtime"] / "libpod" / "tmp" / "pause.pid"
+            assert int(pause.read_text()) in ps._processes_naming(folder)
         until(lambda: ps._processes_naming(folder) == [])
         assert not folder.exists()
 
