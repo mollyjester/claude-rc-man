@@ -179,7 +179,7 @@ docker_failed() {
 	$B tail -n 20 "$data/$DOCKER_LOG" >&2
 	say "it needs subordinate ids among this workspace's ids for a user who is not root" \
 		"(/etc/subuid and /etc/subgid), newuidmap and newgidmap with their file capabilities," \
-		"crun, and a workspace made since Docker Engine was supported: rebuild it otherwise"
+		"and crun"
 }
 
 docker_engine() {

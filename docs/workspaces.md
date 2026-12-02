@@ -495,8 +495,7 @@ stacks, and Docker's own output.
 - **When it does not start**, `docker` says so with the last lines of the daemon's log
   (`rcman-dockerd.log` in its data root) and what it needs: for a user who is not root,
   subordinate ids among the workspace's own ids; `newuidmap` and `newgidmap` with their
-  capabilities; `crun`; and a container made since Docker Engine was supported, which a rebuild
-  gives. With `dockerd` but no `rootlesskit` in the image, `docker` says that RootlessKit is
+  capabilities; and `crun`. With `dockerd` but no `rootlesskit` in the image, `docker` says that RootlessKit is
   needed (`docker-ce-rootless-extras`). An image of a repository's own gets Docker Engine as
   [Docker Engine in an image of your own](devcontainer.md#docker-engine-in-an-image-of-your-own)
   says.
