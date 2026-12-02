@@ -198,8 +198,9 @@ TMUX_CONF = REPO / "backend" / "rcman" / "tmux.conf"
 @pytest.fixture(scope="session")
 def podman_service():
     """The tests' container engine (tests/podman_service.py): the user's rootless Podman on a
-    socket and a storage of its own, for the session. Where it cannot run the test skips, unless
-    RCMAN_REQUIRE_CONTAINER=1, as make test-container sets, in which case it fails."""
+    socket, a storage and a runtime folder of its own, for the session; it is asked first, in a
+    folder of its own that goes afterwards, whether it can run. Where it cannot, the test skips,
+    unless RCMAN_REQUIRE_CONTAINER=1, as make test-container sets, in which case it fails."""
     from tests import podman_service as engine
 
     # A session's fixture is in no test: it names its tier's guard, the container tests'.

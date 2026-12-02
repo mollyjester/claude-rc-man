@@ -9,12 +9,15 @@ fixture carries the container marker (tests/container_marker.py).
 Rootless Podman takes the storage it is given only from its flags (``graphroot`` and
 ``runroot`` of a storage.conf other than the user's own are not read), and refuses a run folder
 longer than RUNROOT_MAX, so the folder is a short one under /tmp and its parts have short names.
-Containers outlive the service (conmon holds each), and the storage holds files of the user's
-subordinate ids, so removing an engine (``remove``) removes its containers and volumes, stops its
-service and every process of the user's that names its folder with what they started, and, as root
-of the user's namespace, unmounts what is still mounted below the folder and empties it before the
-folder goes. A run killed by a signal leaves an engine that nothing holds; the next run's
-``started`` removes it the same way.
+Its podman runs with a runtime folder (XDG_RUNTIME_DIR) of the folder's own, never the user's, so
+the pause process rootless Podman keeps its user namespace with is the engine's own. Containers
+outlive the service (conmon holds each), and the storage holds files of the user's subordinate
+ids, so removing an engine (``remove``) removes its containers and volumes, stops its service and
+every process of the user's whose command line names its folder with what they started, and, as
+root of the engine's user namespace, unmounts what is still mounted below the folder and empties it;
+then, after the last podman call, it stops every process left that names the folder by command
+line or environment, the pause process among them, and the folder goes. A run killed by a
+signal leaves an engine that nothing holds; the next run's ``started`` removes it the same way.
 
 Its waits are bounded by the tier's hang guard (tests.hang_guard.tier_guard): a test's, or the
 one ``started`` is given and hands (tests.hang_guard.handed) to what runs while the engine lasts
@@ -42,6 +45,8 @@ from tests.until import until
 REPO = Path(__file__).resolve().parent.parent
 SHARED = REPO / "backend" / "rcman" / "podman"
 PREFIX = "rcpod-"
+# The folder ``usable`` asks in.
+USABLE_PREFIX = "rcuse-"
 # What Podman refuses a longer run folder than.
 RUNROOT_MAX = 50
 PODMAN = "/usr/bin/podman"
@@ -52,6 +57,7 @@ def _parts(folder: Path) -> dict[str, Path]:
         "root": folder / "g",
         "runroot": folder / "r",
         "tmpdir": folder / "t",
+        "runtime": folder / "x",
         "socket": folder / "s.sock",
         "storage": folder / "storage.conf",
         "pid": folder / "service.pid",
@@ -59,19 +65,30 @@ def _parts(folder: Path) -> dict[str, Path]:
     }
 
 
+def _prepare(folder: Path) -> None:
+    """The folder's storage, run and runtime folders, the user's alone, and its storage.conf."""
+    parts = _parts(folder)
+    for key in ("root", "runroot", "tmpdir", "runtime"):
+        parts[key].mkdir(mode=0o700)
+    parts["storage"].write_text('[storage]\ndriver="overlay"\n')
+
+
 def env(folder: Path) -> dict[str, str]:
     """The environment the engine's podman runs with: the shared configuration, a storage.conf of
-    the folder's own (only its driver: the places are flags), and the user's runtime folder."""
+    the folder's own (only its driver: the places are flags), the user's HOME, and a runtime
+    folder (XDG_RUNTIME_DIR) of the folder's own, never the user's, so that the pause process
+    rootless Podman keeps its user namespace with, and the pause.pid naming it, are the engine's
+    own and go with it."""
     found = {
         "PATH": "/usr/local/bin:/usr/bin:/bin",
         "LANG": "C.UTF-8",
         "CONTAINERS_CONF": str(SHARED / "containers.conf"),
         "CONTAINERS_REGISTRIES_CONF": str(SHARED / "registries.conf"),
         "CONTAINERS_STORAGE_CONF": str(_parts(folder)["storage"]),
+        "XDG_RUNTIME_DIR": str(_parts(folder)["runtime"]),
     }
-    for key in ("HOME", "XDG_RUNTIME_DIR"):
-        if os.environ.get(key):
-            found[key] = os.environ[key]
+    if os.environ.get("HOME"):
+        found["HOME"] = os.environ["HOME"]
     return found
 
 
@@ -142,18 +159,33 @@ def hold(engine: Engine, image: str) -> str:
 
 def usable(guard: float) -> str | None:
     """Why the user's rootless Podman cannot be the engine, or None; asked within ``guard``,
-    the hang guard of the tier that asks, named by a session's fixture."""
-    try:
-        proc = subprocess.run([PODMAN, "unshare", "true"], capture_output=True, timeout=guard)
-    except (FileNotFoundError, subprocess.TimeoutExpired) as error:
-        return f"podman unshare: {error}"
+    the hang guard of the tier that asks, named by a session's fixture and handed to its waits.
+    It is asked the way an engine's podman runs, in a held folder of its own (USABLE_PREFIX) with
+    its own runtime folder, which goes afterwards with the pause process the asking made
+    (``_dropped``)."""
+    with handed(guard), hf.held(USABLE_PREFIX, remover=_dropped) as folder:
+        _prepare(folder)
+        try:
+            proc = subprocess.run(
+                [*local(folder), "unshare", "true"],
+                capture_output=True,
+                timeout=guard,
+                env=env(folder),
+                cwd=folder,
+            )
+        except (FileNotFoundError, subprocess.TimeoutExpired) as error:
+            return f"podman unshare: {error}"
     if proc.returncode != 0:
         return proc.stderr.decode("utf-8", "replace").strip() or "podman unshare failed"
     return None
 
 
-def _processes_naming(folder: Path) -> list[int]:
-    """The user's processes whose command line names ``folder``, but this one."""
+def _processes_naming(folder: Path, environment: bool = True) -> list[int]:
+    """The user's processes whose command line names ``folder``, or, with ``environment``, whose
+    environment does (the engine's pause process, ``catatonit -P``, names it only there), but
+    this one. The environment's match takes any process of the user's whose environment names
+    the folder, such as a shell that exported the engine's socket, and that is accepted. Another
+    user's process is passed over before anything of it is read, and one that cannot be read."""
     found = []
     needle = str(folder).encode()
     for entry in os.listdir("/proc"):
@@ -162,7 +194,9 @@ def _processes_naming(folder: Path) -> list[int]:
         try:
             if os.stat(f"/proc/{entry}").st_uid != os.getuid():
                 continue
-            if needle in Path(f"/proc/{entry}/cmdline").read_bytes():
+            if needle in Path(f"/proc/{entry}/cmdline").read_bytes() or (
+                environment and needle in Path(f"/proc/{entry}/environ").read_bytes()
+            ):
                 found.append(int(entry))
         except OSError:
             continue
@@ -284,7 +318,8 @@ def left_said(left: list[str], failed: dict[str, int]) -> list[str]:
 
 def unmount_below(folder: str) -> None:
     """Unmount, lazily and the deepest first, every mount at or below ``folder`` in this process's
-    mount namespace (``unmount_all_below``); run as root of the user's namespace by ``remove``.
+    mount namespace (``unmount_all_below``); run as root of the engine's user namespace by
+    ``remove``.
     What is left is said on stderr, with why its last unmount failed, and the exit is then 1."""
     libc = ctypes.CDLL(None, use_errno=True)
     failed: dict[str, int] = {}
@@ -312,17 +347,43 @@ UNMOUNT = (
 )
 
 
+def _dropped(folder: Path) -> None:
+    """Stop every process of the user's that names ``folder``, by command line or environment,
+    with what they started (its pause process among them), then remove the folder: the end of
+    ``remove``, and all of removing ``usable``'s folder. No podman runs, so a Podman that cannot
+    run fails nothing here."""
+    folder = hf.removable(folder)
+    _stop(_found(_with_descendants(_processes_naming(folder))))
+    hf.remove(folder)
+
+
 def remove(folder: Path) -> None:
     """Remove the engine of ``folder``, which a run may have left: its containers and volumes, its
-    service and every process of the user's that names the folder (conmon among them) with what
-    they started (a build's RUN among them); then, as root of the user's namespace, every mount
-    below the folder that is still there, and what its storage holds; then the folder. A killed
+    service and every process of the user's whose command line names the folder (conmon among
+    them) with what they started (a build's RUN among them); then, as root of the engine's user
+    namespace, every mount below the folder that is still there, and what its storage holds; then,
+    after the last podman call, every process left that names the folder by command line or
+    environment, its pause process among them, kept until then since every ``podman unshare``
+    joins the namespace it holds; then the folder. A pause.pid naming no process of the folder's
+    (its pause process died, its pid perhaps another's now) is deleted first, so that podman
+    makes the namespace afresh rather than join through it. A killed
     engine leaves its mounts there, the layer of a build's working container among them, which
     ``rm --all`` does not remove, and rm, which keeps to one filesystem, cannot remove what is
-    below a mount. A process of the engine's left without its service and conmon, which died
-    before it, names nothing of the folder and is below nothing that does, so it is not found."""
+    below a mount. A process of the engine's left without its service and conmon,
+    which died before it, names nothing of the folder and is below nothing that does, so it is
+    not found."""
     folder = hf.removable(folder)
     parts = _parts(folder)
+    # The runtime folder the podman calls below are given (env), which a folder a killed run left
+    # may lack.
+    parts["runtime"].mkdir(mode=0o700, exist_ok=True)
+    pause = parts["runtime"] / "libpod" / "tmp" / "pause.pid"
+    try:
+        kept = int(pause.read_text()) in _processes_naming(folder)
+    except OSError, ValueError:
+        kept = False
+    if not kept:
+        pause.unlink(missing_ok=True)
     if parts["root"].exists():
         run = [*local(folder)]
         for args in (["rm", "--all", "--force", "--time=0"], ["volume", "rm", "--all", "--force"]):
@@ -333,7 +394,9 @@ def remove(folder: Path) -> None:
                 env=env(folder),
                 cwd=folder,
             )
-    _stop(_found(_with_descendants(_processes_naming(folder))))
+    # By command line only: the pause process, which names the folder only in its environment,
+    # holds the namespace, and its mounts, that the unmount below joins.
+    _stop(_found(_with_descendants(_processes_naming(folder, environment=False))))
     held = [str(parts[k]) for k in ("root", "runroot", "tmpdir") if parts[k].exists()]
     if held:
         unmounted = subprocess.run(
@@ -354,7 +417,7 @@ def remove(folder: Path) -> None:
         )
         if emptied.returncode != 0:
             raise RuntimeError(emptied.stderr.decode("utf-8", "replace"))
-    hf.remove(folder)
+    _dropped(folder)  # after the last podman call: its pause process, then the folder
 
 
 @contextlib.contextmanager
@@ -367,9 +430,7 @@ def started(guard: float, prefix: str = PREFIX) -> Iterator[Engine]:
         parts = _parts(folder)
         if len(str(parts["runroot"])) > RUNROOT_MAX:
             raise RuntimeError(f"{parts['runroot']} is longer than Podman takes")
-        for key in ("root", "runroot", "tmpdir"):
-            parts[key].mkdir(mode=0o700)
-        parts["storage"].write_text('[storage]\ndriver="overlay"\n')
+        _prepare(folder)
         with open(parts["log"], "wb") as log:
             service = subprocess.Popen(
                 [*local(folder), "system", "service", "--time=0", f"unix://{parts['socket']}"],
