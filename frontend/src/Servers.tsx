@@ -132,8 +132,8 @@ export type Workspace = {
   // The ports it forwards, each with its label and its address, as the server gives them: none
   // while forwarding is off, nor for a workspace that is not ready.
   ports: ForwardedPort[];
-  // Whether it may be stopped, or started, now, as the server judges it; and whether a Stop or a
-  // Start of it is under way.
+  // Whether it may be stopped, or started, now, as the server judges it; and whether it is being
+  // stopped or started (a Start, or a restore or a Rebuild bringing its container back).
   stoppable: boolean;
   startable: boolean;
   stopping: boolean;
@@ -186,8 +186,9 @@ export function WorkspaceBadge({ state }: { state: string }) {
 export const powering = (workspace: { stopping?: boolean; starting?: boolean }) =>
   workspace.stopping === true || workspace.starting === true;
 
-// A workspace's pill: Stopping or Starting, as waiting, while a Stop or a Start of it is under
-// way, and its own state otherwise (WorkspaceBadge).
+// A workspace's pill: Stopping or Starting, as waiting, while it is being stopped or started (a
+// Start, or a restore or a Rebuild bringing its container back), and its own state otherwise
+// (WorkspaceBadge).
 export function WorkspaceStateBadge({
   workspace,
 }: {

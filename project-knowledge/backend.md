@@ -153,11 +153,13 @@ person's: another's is `workspace_not_found`, as if it were not there. The excep
 administrator's: the limits the People page sets on anyone's workspace (see [Limits](#limits)),
 and a Stop of anyone's workspace (below), which the Everyone page offers. A
 server's verbs need the workspace `ready` (`Workspaces.ready`), or answer `workspace_not_ready`,
-`workspace_stopped` for one that is stopped, `workspace_stopping` or `workspace_starting` while a
-Stop or a Start of it is under way, and `workspace_rebuilding` while a rebuild replaces its
-container; a start, a resume, a stop, a forget and a confirm ask again under the workspace's lock
-(`Workspaces._still_ready`), so that one let in before a Stop of the workspace finds it stopped
-and changes nothing, `wanted` among it. The
+`workspace_stopped` for one that is stopped, `workspace_stopping` while a Stop of it is under
+way, `workspace_starting` while it is being started (a Start, or a restore or a stopped
+workspace's Rebuild bringing its container back), and `workspace_rebuilding` while a rebuild
+replaces its container; a start, a resume, a stop, a forget and a confirm ask again under the
+workspace's lock (`Workspaces._still_ready`), so that one let in before a Stop of the workspace
+finds it stopped and changes nothing, `wanted` among it, and a start or a resume asks there
+again whether it is being started (`Workspaces.start_server`). The
 prefix of a server's sessions is the person's, or the workspace's name while
 they have set none (`prefix_of`). A start, a resume, a stop and a forget record
 what should run in the workspace's row, which restoring reads. The listing
@@ -209,12 +211,14 @@ Stopping and starting (`routers/workspaces.py`; how they work is
 - The refusals of both are those of `Workspaces._power_refusal`, in its order: `rcman_upgrading`,
   `rcman_starting`; for a Start, the instructions for Claude missing from the tools
   (`workspace_failed`, 502, with the installer's words as its title); `workspace_not_ready` for
-  one being made, deleted or failed; `workspace_stopping` and `workspace_starting` while a Stop
-  or a Start of it is under way; `workspace_rebuilding` while it is rebuilt or worked on;
+  one being made, deleted or failed; `workspace_stopping` while a Stop of it is under way and
+  `workspace_starting` while it is being started (a Start, or a restore or a Rebuild bringing
+  its container back); `workspace_rebuilding` while it is rebuilt or worked on;
   `workspace_stopped` for a Stop of a stopped one, `workspace_not_stopped` for a Start of a ready
   one (409); and `workspace_not_found` for another's.
 - Each entry of the listing has `stoppable` and `startable`, `_power_refusal` being none for each
-  verb, and `stopping` and `starting`, whether a Stop or a Start of it is under way. A stopped
+  verb, and `stopping` and `starting`, whether a Stop of it is under way and whether it is being
+  started (a Start, or a restore or a Rebuild bringing its container back). A stopped
   workspace whose Start could not bring its container up is stopped still, and says why in its
   `error` (`problems.POWER_MESSAGES` and the cause).
 
@@ -765,7 +769,9 @@ import the installer; `rcman_upgrade.Upgrades` is `app.state.upgrade`.
   (`creating`), one is being rebuilt (`rebuilding`, `Workspaces.any_rebuilding`; see
   [runtime.md](runtime.md#rebuilding)) or one is being stopped or started
   (`stopping_or_starting`, `Workspaces.any_powering`, which a Stop's and a Start's admission
-  make true under the images' lock; see
+  make true under the images' lock, and a restore or a stopped workspace's Rebuild, bringing a
+  container back, under the workspace's lock alone, so that only a Stop and a Start are sure
+  to see an upgrade's admission and be seen by it; see
   [runtime.md](runtime.md#stopping-and-starting-a-workspace)); otherwise it records the request and writes the request file (`write_request`:
   a write and a close, never through a link).
 - **The freeze.** `Upgrades.under_way` is `Workspaces.upgrading`: a request held whose run has
