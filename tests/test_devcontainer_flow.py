@@ -458,11 +458,13 @@ def test_the_commands_run_as_the_images_user_in_the_work_folder_with_exactly_the
         env.pop(noise, None)
     assert set(env) == {
         "HOME", "USER", "LOGNAME", "PATH", "LANG", "DISABLE_AUTOUPDATER", "GH_CONFIG_DIR",
-        "GREETING", "WHO",
+        "CLAUDE_CONFIG_DIR", "GREETING", "WHO",
     }  # fmt: skip
     layout = runtime.layout(name_of(done))
     assert env["HOME"] == layout.home  # the workspace's home, not the image user's
     assert env["GH_CONFIG_DIR"] == rt.gh_config_dir(layout)  # gh reads the person's token
+    # Claude's configuration folder is the one its server has
+    assert env["CLAUDE_CONFIG_DIR"] == rt.child_env(layout)["CLAUDE_CONFIG_DIR"] == layout.config
     assert "RCMAN_SECRET_FOR_THE_TEST" not in env
     assert (work / "pwd.txt").read_text().strip() == str(work)
     assert runtime.hooks_run()  # positive control: the commands went through the runtime
@@ -570,6 +572,30 @@ def lost_with_hook(service, settings, runtime, name="slow", command="echo GATE",
         settings, workspace, a_plan(postStartCommand=command).to_json(), wanted=int(wanted)
     )
     return workspace
+
+
+def test_a_server_cannot_be_started_while_a_restore_runs_its_start_command(
+    service, settings, runtime
+):
+    """What the start command configures is not overwritten by a server's start meanwhile."""
+    runtime.gate = threading.Event()
+    workspace = lost_with_hook(service, settings, runtime, wanted=False)  # no server of its own
+    restoring = threading.Thread(target=service.restore, daemon=True)
+    restoring.start()
+    try:
+        assert runtime.hooking.wait(HANG_GUARD)
+        found = service.get(workspace)
+        with pytest.raises(problems.Problem) as refused:
+            service.start_server(found, "slow")
+        assert refused.value.code == "workspace_starting"
+        with pytest.raises(problems.Problem) as refused:
+            service.ready(found.person, workspace)
+        assert refused.value.code == "workspace_starting"
+    finally:
+        runtime.gate.set()
+        restoring.join(HANG_GUARD)
+    assert not restoring.is_alive()
+    assert service.ready(found.person, workspace).id == workspace
 
 
 # --- the plan pins the image ------------------------------------------------------------------

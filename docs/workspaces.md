@@ -306,15 +306,16 @@ cards and its **Terminal** and **Files** tabs say it is stopped, and it has no *
 **Start workspace**, the stopped workspace's main button, starts its container again, or makes
 it again from the image it was made from, on its files, where it was lost; then the
 repository's `postStartCommand` runs, and a server that was running when the workspace was
-stopped starts again on the Claude Code version approved when it starts, picking up its sessions. The
-button says **Starting…** and waits until the workspace is up. If the container does not come
-up, the workspace stays stopped and says why. While rcman would refuse it, such as while
-rcman is starting, **Start workspace** is not offered and the panel says it cannot be started just
-now; while rcman is being upgraded, it says so.
+stopped starts again on the Claude Code version approved when it starts, picking up its
+sessions. The button says **Starting…** and waits until the workspace is up. If the container
+does not come up, the workspace stays stopped and says why. While rcman would refuse it, such
+as while rcman is starting, **Start workspace** is not offered and the panel says it cannot be
+started just now; while rcman is being upgraded, it says so.
 **Rebuild** of a stopped workspace starts it first, and fails, leaving it stopped, where it
-cannot. Once it has started it stays started, and its server starts again if it was running
-when it was stopped, whatever comes of the rebuild, even one rcman refuses. Its trash button
-deletes it as any other.
+cannot. While its container comes back and its `postStartCommand` runs, it says **Starting**,
+as at **Start**, and cannot be stopped or rebuilt again. Once it has started it stays started,
+and its server starts again if it was running when it was stopped, whatever comes of the
+rebuild, even one rcman refuses. Its trash button deletes it as any other.
 
 ### Ports
 
@@ -605,8 +606,10 @@ while a workspace is being rebuilt, the rebuild is settled when it starts, and t
   [Limits](users.md#limits)); only you can start it again, or act on its server.
 - Servers keep running when you close your browser, and while rcman restarts or
   is upgraded. When the machine restarts, rcman brings your workspaces back, but for those that
-  were stopped, and starts again each server that was running. A rebuild you ask for stops the workspace's
-  server while its container is made again, and starts it again afterwards.
+  were stopped, and starts again each server that was running. A workspace rcman brings back
+  says it is starting, as at **Start**, until its `postStartCommand` has run: its server,
+  terminal and files wait until then, and its ports are not shown. A rebuild you ask for stops
+  the workspace's server while its container is made again, and starts it again afterwards.
 - An administrator can limit the memory, CPU and processes of a workspace, and of all
   your workspaces together. A workspace is also held to your limits, and a
   memory limit is hard: a group that goes over it has its largest process ended,

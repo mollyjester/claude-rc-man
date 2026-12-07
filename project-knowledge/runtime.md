@@ -437,7 +437,9 @@ be read empty, or be left with the tail of a longer text. rcman does not seriali
 It notices instead: `credentials_state` reads the file as `signed_in`, `empty` or
 `unreadable`, and `Accounts` reports `signed_out_unexpectedly` when SQLite has the account
 connected, no sign-out waits, and the file is not a sign-in. No test refreshes the shared file
-from two workspaces at once.
+from two workspaces at once. A signed-in `claude` that a lifecycle command runs is one more
+writer of the shared file; it uses its own workspace's configuration folder, so it shares the
+refresh lock with that workspace's server, not with another workspace's.
 
 `start_sign_in` starts the person's sign-in container, `sign_in_name`:
 `podman run --rm --detach`, in the person's range, its process the mounted
@@ -1001,8 +1003,11 @@ label, then the file's own, merged) and the parsing of an image's passwd and gro
   file may set a name that moves git's configuration from the git folder (`moves_git_config`:
   `XDG_CONFIG_HOME` and the `GIT_CONFIG` ones); an image's are not taken, `Layout.for_plan`
   drops them and so does `Repository.env`. `Layout.for_plan` drops `GH_CONFIG_DIR` too, from
-  a stored plan that holds it, and `Workspaces._hook_env` sets it after the plan's variables,
-  so lifecycle commands have gh pointed at the git folder as Claude's does.
+  a stored plan that holds it, but not `CLAUDE_CONFIG_DIR`, which `RESERVED_ENV` refuses only
+  when a plan is made. `Workspaces._hook_env` sets both after the plan's variables, so that
+  no plan moves them, as `runtime.child_env` does for Claude's server: lifecycle commands have
+  Claude's configuration folder and gh's as Claude's server has them, and a `claude mcp add`
+  in a `postStartCommand`, say, configures the workspace's Claude.
   `LANG`, `LC_ALL` and `BROWSER` a file may: rcman sets each in only some of its programs
   (`LANG` for tmux and Claude, `LC_ALL` for git, `BROWSER` for Claude), and there its value
   comes after the file's and wins; everywhere else, lifecycle commands included, the file's is
@@ -1149,7 +1154,8 @@ the volume; it shares their smaller steps (`_read_plan`, `_pulled`, `_built`,
 - **Admission.** `rebuild_refusal` is the one test, which the listing's `rebuildable` uses too:
   refused while an upgrade of rcman is under way (`rcman_upgrading`), before the restore is
   done (`rcman_starting`), while the workspace is being made or deleted (`workspace_not_ready`),
-  while a Stop or a Start of it is under way (`workspace_stopping`, `workspace_starting`), or
+  while it is being stopped or started (`workspace_stopping`, `workspace_starting`; see
+  [Stopping and starting a workspace](#stopping-and-starting-a-workspace)), or
   anything works on it (`_working`, `_making`, a `rebuild_state` set: `workspace_rebuilding`); a
   ready workspace needs a `source` (`rebuild_empty`) and its container (`rebuild_no_container`,
   from `Runtime.exists`); a stopped one a `source` and its volume, and is started first (see
@@ -1266,13 +1272,16 @@ are kept.
   `startable` use too, from the row and this process alone: refused while an upgrade of rcman is
   under way (`rcman_upgrading`), before the restore is done (`rcman_starting`), for a Start while
   the instructions for Claude are missing from the tools, for a workspace that is not `ready` or
-  `halted` (`workspace_not_ready`), while a Stop or a Start of it is under way
+  `halted` (`workspace_not_ready`), while a Stop of it is under way or it is being started
   (`workspace_stopping`, `workspace_starting`, looked at before what follows, as a Start's own
-  thread works on the workspace), while it is rebuilt or anything else works on it
-  (`workspace_rebuilding`), and for a Stop of a stopped one or a Start of a ready one. It is asked
-  before any lock, and again under `_images_lock` and then the workspace's lock, so that an
-  upgrade's admission, which holds the images' lock, and a Stop or a Start each see the other:
-  `rcman_upgrade._reason` gives `stopping_or_starting` while `any_powering()` finds one under way.
+  thread, or a Rebuild's bringing a stopped workspace back, works on the workspace), while it
+  is rebuilt or anything else works on it (`workspace_rebuilding`), and for a Stop of a stopped
+  one or a Start of a ready one. It is asked before any lock, and again under `_images_lock`
+  and then the workspace's lock, so that an upgrade's admission, which holds the images' lock,
+  and a Stop or a Start each see the other: `rcman_upgrade._reason` gives
+  `stopping_or_starting` while `any_powering()` finds one under way. A restore's or a
+  Rebuild's mark (`_mark_starting`, under the workspace's lock alone) makes `any_powering()`
+  true too, but carries no such guarantee.
 - **Stop.** The admission puts the workspace in `_stopping` (under `_lock`) until the Stop is
   done, which `ready()` refuses (`workspace_stopping`: the servers' verbs, git, the terminal),
   the listing reads no server for, a forwarded port refuses (`Forwarding._open`) and the
@@ -1292,13 +1301,19 @@ are kept.
   row `ready`, its version kept, and the Stop is `workspace_stop_failed`. `_stopped(person)`
   runs once every lock is let go, since it takes the person's lock.
 - **Start.** The admission writes the row `ready` and registers a thread in `_bringing_up`
-  (under `_changed`), from when `ready()` refuses `workspace_starting`, the listing reads no
-  server, and `close` waits for it; a thread that does not start puts the row back. The thread
-  (`_bring_up`) does what a restore does for the workspace (`_restore_workspace`): the container
-  started where it stopped, or made again where it is lost from the image it was made from on
-  its volume (`_remake`, the pinned image by its id, pulled again by its digest where the
-  storage lost it), its `postStartCommand` run. Then, under the lock, a row still `ready` with no
-  rebuild whose container is not there or does not run is stopped again, with
+  (under `_changed`), from when the workspace is being started: `ready()` refuses
+  `workspace_starting`, and so does `start_server`, which asks again under the workspace's lock
+  beside `_still_ready`, unless it runs in the thread that holds the mark; the listing says
+  `starting` and reads no server, and `close` waits for it. A restore, and a stopped
+  workspace's Rebuild, mark it too (`_mark_starting`, under the workspace's lock where the
+  container is started), from then until its `postStartCommand` has run, so that a server's
+  start cannot write `.claude.json` over what the command configures; not for a container kept
+  running, nor for a switch being put back. A thread that does not start puts the row back.
+  The thread (`_bring_up`) does what a restore does for the workspace (`_restore_workspace`):
+  the container started where it stopped, or made again where it is lost from the image it was
+  made from on its volume (`_remake`, the pinned image by its id, pulled again by its digest
+  where the storage lost it), its `postStartCommand` run. Then, under the lock, a row still
+  `ready` with no rebuild whose container is not there or does not run is stopped again, with
   `POWER_MESSAGES["not_started"]` and the cause in its `error` (`_still_down`): an exception's,
   or what a pull that may pass said (the `report` `_restore_workspace` hands `_remake`); one
   failed meanwhile, its image gone (`_image_gone`), deleted or whose state cannot be told is
@@ -1306,13 +1321,15 @@ are kept.
   container runs and rcman is not closing (`_restore_server`).
 - **Rebuild.** A stopped workspace cloned from a repository may be rebuilt, its volume there
   (`rebuild_refusal`): its thread (`_rebuild_halted`) writes it `ready`, brings its container
-  back as a Start does but without its server (`_container_back`), and then rebuilds it as a
-  ready one (`_replace`); whatever came of that but a cancel, rebuilt, put back as it was or
-  refused, its server is started on the approved version if `wanted` is set, the row is ready,
-  its rebuild ended or left only at `promoting` (a name move that failed, as `_replace` has it
-  for a ready one), and its container runs, as a Start does (`_start_again`). A container that
-  does not come up fails the rebuild, and the workspace is stopped again with why, in its `error`
-  and its rebuild's.
+  back as a Start does but without its server (`_container_back`), being started meanwhile
+  until its `postStartCommand` has run (the listing says `starting`, `ready()` and
+  `start_server` refuse `workspace_starting`, and `_power_refusal` and `rebuild_refusal` give it
+  before `workspace_rebuilding`), and then rebuilds it as a ready one (`_replace`); whatever
+  came of that but a cancel, rebuilt, put back as it was or refused, its server is started on
+  the approved version if `wanted` is set, the row is ready, its rebuild ended or left only at
+  `promoting` (a name move that failed, as `_replace` has it for a ready one), and its
+  container runs, as a Start does (`_start_again`). A container that does not come up fails
+  the rebuild, and the workspace is stopped again with why, in its `error` and its rebuild's.
 - **Restore** follows the container's real state: a `halted` row whose container runs - one started
   outside rcman, or one that came up after its Start was found not to have - is written `ready`
   and brought back as a ready one with a container that kept running, its server started if
@@ -1342,7 +1359,8 @@ waiters look for different things). It guards:
   `_ended_here`, the workspaces such a thread of this process ended for, until the workspace is
   removed;
 - `_putting_back`, the put-backs of `settle_left_over` under way;
-- `_bringing_up`, the threads of `start` bringing a workspace up (see
+- `_bringing_up`, the threads starting a workspace: a Start's bringing it up, and a restore's
+  or a Rebuild's bringing its container back (see
   [Stopping and starting a workspace](#stopping-and-starting-a-workspace)). `_stopping`, the
   workspaces a Stop is under way for, is under `_lock`, and a Stop tells `_changed` as it ends,
   for a person's deletion that waits for it.
@@ -1364,13 +1382,14 @@ and that a workspace made ready leaves no mark.
 
 **`close`**, rcman's shutdown, sets `_closing` and waits on `_changed`, `CLOSE_WITHIN_SECONDS` in
 all, for the restore and its tasks, the making and rebuilding threads, the put-backs, the
-threads starting a workspace and the Stops under way (`_stopping`, read under `_lock`); then
-it closes every channel. What has not ended by then is said in the journal and left to the next
-start. Restore stops between steps, but a step under way is not cut short: a repository's
-lifecycle command, a pull or a server's start goes on, so one that hangs makes a shutdown wait
-the whole deadline. A workspace deleted while its build waited for a place is removed during
-the shutdown, and finished by the next restore if close gives up first. No put-back starts once
-rcman is closing.
+threads starting a workspace, a restore's or a Rebuild's bringing its container back among
+them, and the Stops under way (`_stopping`, read under `_lock`); then it closes every channel.
+What has not ended by then is said in the journal, the workspaces still marked in
+`_bringing_up` under "being started", and left to the next start. Restore stops between steps,
+but a step under way is not cut short: a repository's lifecycle command, a pull or a server's
+start goes on, so one that hangs makes a shutdown wait the whole deadline. A workspace deleted
+while its build waited for a place is removed during the shutdown, and finished by the next
+restore if close gives up first. No put-back starts once rcman is closing.
 
 ## What rcman keeps, and brings back
 
@@ -1424,14 +1443,16 @@ the prefix it was started with.
   cut short (see [Rebuilding](#rebuilding), Restarts); brings a `halted` workspace whose container
   runs back as a `ready` one, and leaves one whose container is stopped or lost as it is (see
   [Stopping and starting a workspace](#stopping-and-starting-a-workspace)); makes again a `ready`
-  workspace whose container is gone, from its stored plan if it has one, and starts one that is stopped, and
-  runs the plan's `postStartCommand` after either; ends what earlier terminals left in one that
-  kept running (see [The terminal's shell](#the-terminals-shell)); removes what an interrupted
-  read of an image left (`clean_probes`: probe containers, staging folders and the anonymous
-  volumes nothing uses, `_clean_volumes`); applies the stored limits to the slices (see
-  [Limits](#limits)), before any container is started; and once the workspaces are back, runs
-  `Workspaces.restore_hooks`, each a step of its own, before what no row is for is removed: what
-  a module that imports `workspaces.py` brings back at a start.
+  workspace whose container is gone, from its stored plan if it has one, and starts one that
+  is stopped, and runs the plan's `postStartCommand` after either, the workspace being started
+  meanwhile, as at a Start (see
+  [Stopping and starting a workspace](#stopping-and-starting-a-workspace)); ends what earlier
+  terminals left in one that kept running (see [The terminal's shell](#the-terminals-shell));
+  removes what an interrupted read of an image left (`clean_probes`: probe containers, staging
+  folders and the anonymous volumes nothing uses, `_clean_volumes`); applies the stored limits
+  to the slices (see [Limits](#limits)), before any container is started; and once the
+  workspaces are back, runs `Workspaces.restore_hooks`, each a step of its own, before what no
+  row is for is removed: what a module that imports `workspaces.py` brings back at a start.
   `GitAccount.write_gh_for_everyone` is one (`main.py`): `config.yml` for every person let in,
   and `hosts.yml` for each with a token stored, under the person's lock, which makes the account
   volume of anyone who had none. The workspaces are brought back up to `RESTORE_WORKERS` at

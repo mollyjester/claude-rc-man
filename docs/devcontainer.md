@@ -180,11 +180,12 @@ stored with the workspace's plan and apply to git, tmux, Claude and the lifecycl
 
 A file may not set the names rcman sets itself in every workspace: the home folder, the user
 and shell names, the terminal, Claude's configuration folder and settings, gh's
-configuration folder (`GH_CONFIG_DIR`), and git's prompting and lock settings. Such a file is refused, naming the variable and the entry that
-sets it. Nor may it set a variable that would move git's configuration from where rcman writes
-it for the person: `XDG_CONFIG_HOME`, and the `GIT_CONFIG` ones (`GIT_CONFIG_GLOBAL`,
-`GIT_CONFIG_SYSTEM`, `GIT_CONFIG_NOSYSTEM`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS` and the
-numbered `GIT_CONFIG_KEY_n` and `GIT_CONFIG_VALUE_n`) or make git print what it sends
+configuration folder (`GH_CONFIG_DIR`), and git's prompting and lock settings. Such a file is
+refused, naming the variable and the entry that sets it. Nor may it set a variable that would
+move git's configuration from where rcman writes it for the person: `XDG_CONFIG_HOME`, and the
+`GIT_CONFIG` ones (`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `GIT_CONFIG_NOSYSTEM`,
+`GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS` and the numbered `GIT_CONFIG_KEY_n` and
+`GIT_CONFIG_VALUE_n`) or make git print what it sends
 (`GIT_TRACE` and its kin, `GIT_CURL_VERBOSE`); an image's own are not taken. rcman's own git
 runs with none of the `GIT_` variables a file sets. A file may
 set `LANG`, `LC_ALL` and `BROWSER`, which rcman sets itself in
@@ -423,7 +424,9 @@ the workspace back, when the person starts a stopped workspace (**Start**), and 
 again after a loss. A container that kept running while rcman restarted is not started, so
 `postStartCommand` does not run for it.
 
-- A command is run as the container's user in the work folder, with the environment above.
+- A command is run as the container's user in the work folder, with the environment above,
+  and with Claude's and gh's configuration folders as Claude has them, so that a command such
+  as `claude mcp add` configures the workspace's Claude.
   A string is run by a shell, an array as a program, and the entries of an object one after
   another. A shell is the image's, else the one rcman mounts.
 - Each command has a time limit (`HOOK_TIMEOUT_SECONDS` in `backend/rcman/workspaces.py`); a
@@ -443,11 +446,13 @@ again after a loss. A container that kept running while rcman restarted is not s
 
 **A security note.** The commands are the repository's, and the person chose them by choosing
 the repository, or, at a Rebuild, by asking for it with the file that is in their workspace
-then. They run inside the workspace with everything the workspace has, which
-includes the person's GitHub token: git and gh read it from files that all of the
-person's workspaces share, and any command in a workspace can read those files. Treat a
-repository's lifecycle commands as the repository's code run with the person's token and
-their Claude sign-in. rcman keeps them from other people's workspaces and from rcman, not
+then. They run inside the workspace with everything the workspace has, which includes the
+person's GitHub token and Claude sign-in: git, gh and Claude read them from files that all of
+the person's workspaces share, and any command in a workspace can read those files. A
+`claude` a command runs is signed in as the workspace's Claude is, and renews the sign-in as
+it does (see [When the sign-in disappears](claude-account.md#when-the-sign-in-disappears)).
+Treat a repository's lifecycle commands as the repository's code run with the person's token
+and their Claude sign-in. rcman keeps them from other people's workspaces and from rcman, not
 from the person's own.
 
 ## When a configuration is refused

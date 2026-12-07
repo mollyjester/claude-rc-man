@@ -398,16 +398,19 @@ def test_a_running_server_keeps_its_version_when_another_is_approved(pinned, cli
     )
 
 
-def test_a_lifecycle_command_runs_with_the_autoupdater_off_and_gh_at_the_persons_git_folder(
+def test_a_lifecycle_command_has_the_autoupdater_off_and_claude_and_gh_at_the_workspaces_folders(
     runtime,
 ):
-    """gh's folder whatever the plan says of it."""
+    """Claude's and gh's folders whatever the plan says of them."""
     base = runtime.layout(rt.container_name(1))
-    layout = dataclasses.replace(base, env={"GH_CONFIG_DIR": "/elsewhere", "A": "b"})
+    layout = dataclasses.replace(
+        base, env={"GH_CONFIG_DIR": "/elsewhere", "CLAUDE_CONFIG_DIR": "/elsewhere", "A": "b"}
+    )
     env = ws.Workspaces._hook_env(layout)
     assert env["DISABLE_AUTOUPDATER"] == "1"
     assert env["A"] == "b"  # the plan's variables are there
     assert env["GH_CONFIG_DIR"] == f"{base.home}/{rt.GIT_HOME}" == rt.gh_config_dir(base)
+    assert env["CLAUDE_CONFIG_DIR"] == base.config == rt.child_env(base)["CLAUDE_CONFIG_DIR"]
 
 
 # --- a deletion from another process (rcman-admin) stops what is being done ---------------

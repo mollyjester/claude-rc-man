@@ -1032,9 +1032,10 @@ function ContainerCard({
 
 // The Ports card of a ready or stopped workspace's Overview, shown while forwarding is on: each
 // port the server lists, by its label or its number, and its real address as a link that opens
-// it in a new tab, with no button beside it. While a rebuild replaces the container (`replacing`), and while
-// the workspace is stopped, being stopped or being started (`power`, the code the listing gives
-// for its server), no port can be opened, which it says instead: the server lists none then.
+// it in a new tab, with no button beside it. While the workspace is stopped, being stopped or
+// being started (`power`, the code the listing gives for its server), it shows `m.portsPower`
+// in place of the ports listed, and while a rebuild replaces the container (`replacing`),
+// `m.portsStopped`: the server lists none only for a stopped workspace.
 function PortsCard({
   workspace,
   replacing,

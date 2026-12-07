@@ -447,7 +447,9 @@ class Workspaces:
         # The workspaces being stopped (``stop``), from its admission until it is done; under
         # _lock. Nothing new enters them meanwhile: no server, terminal, forward or git work.
         self._stopping: set[int] = set()
-        # The thread starting each workspace (``start``), until it is done; under _changed.
+        # The thread starting each workspace, until it is done: a Start's (``start``), or a
+        # restore's or a stopped workspace's Rebuild's bringing its container back
+        # (``_mark_starting``); under _changed.
         self._bringing_up: dict[int, threading.Thread] = {}
         # The places for builds free, of MAX_BUILDS: a build holds one from the moment it starts
         # until it is done; under _changed.
@@ -591,9 +593,27 @@ class Workspaces:
             return workspace_id in self._stopping
 
     def starting(self, workspace_id: int) -> bool:
-        """Whether a Start of the workspace is under way."""
+        """Whether the workspace is being started: a Start of it, or a restore or a stopped
+        workspace's Rebuild bringing its container back."""
         with self._changed:
             return workspace_id in self._bringing_up
+
+    def _mark_starting(self, workspace_id: int) -> bool:
+        """Mark the workspace as being started by this thread, under the workspace's lock, where
+        its container is started: unless it is marked already, as by the Start whose thread this
+        is. Whether it was marked here, for ``_unmark_starting`` to end."""
+        with self._changed:
+            if workspace_id in self._bringing_up:
+                return False
+            self._bringing_up[workspace_id] = threading.current_thread()
+            return True
+
+    def _unmark_starting(self, workspace_id: int) -> None:
+        """End this thread's mark of ``_mark_starting``, under ``_changed`` alone."""
+        with self._changed:
+            if self._bringing_up.get(workspace_id) is threading.current_thread():
+                del self._bringing_up[workspace_id]
+            self._changed.notify_all()
 
     def halted_or_halting(self, workspace_id: int) -> bool:
         """Whether the workspace is stopped, or being stopped: what a terminal or a forwarded
@@ -1242,8 +1262,9 @@ class Workspaces:
     @staticmethod
     def _hook_env(layout: Layout) -> dict[str, str]:
         """The only environment a lifecycle command is run with: the workspace's home and PATH
-        and the plan's variables; and gh pointed at the person's git folder, as Claude's is
-        (runtime.child_env), after them, so that no plan moves it."""
+        and the plan's variables; and Claude's configuration folder and gh's, as
+        runtime.child_env sets them for Claude's server, after them, so that no plan moves
+        them."""
         return {
             "HOME": layout.home,
             "USER": layout.user,
@@ -1252,6 +1273,7 @@ class Workspaces:
             "LANG": "C.UTF-8",
             "DISABLE_AUTOUPDATER": "1",
             **layout.env,
+            "CLAUDE_CONFIG_DIR": layout.config,
             GH_CONFIG_DIR: gh_config_dir(layout),
         }
 
@@ -2249,10 +2271,11 @@ class Workspaces:
         self, own: list[_Made], external: set[int], powered: set[int] = frozenset()
     ) -> None:
         """Wait, for up to MADE_WITHIN_SECONDS in all, while the workspaces of a person being
-        deleted are still being made, or stopped or started (``powered``, their ids): their
-        deletion is finished by what makes them, once the step it is on ends, and a Stop or a
-        Start of one deleted meanwhile ends having found it gone. ``own``, this process's
-        threads, and the Stops and Starts are waited for on ``_changed`` until each has ended,
+        deleted are still being made, or stopped or started (``powered``, their ids: a Start, or
+        a restore or a Rebuild bringing a container back, among it): their deletion is finished
+        by what makes them, once the step it is on ends, and a Stop or a Start of one deleted
+        meanwhile ends having found it gone. ``own``, this process's threads, and the Stops and
+        the threads starting one are waited for on ``_changed`` until each has ended,
         whatever its row says: one whose removal failed is not waited for again,
         and rcman's next start finishes it. ``external``, rows no thread of this process makes -
         the service's threads when this is rcman-admin, or a restore not done yet - are looked at
@@ -2280,8 +2303,8 @@ class Workspaces:
                 return
 
     def _powering_any(self, ids: set[int]) -> bool:
-        """Whether a Stop or a Start of any of the workspaces ``ids`` is under way; asked under
-        ``_changed``."""
+        """Whether any of the workspaces ``ids`` is being stopped or started (a Start, or a
+        restore or a Rebuild bringing its container back); asked under ``_changed``."""
         with self._lock:
             stopping = bool(ids & self._stopping)
         return stopping or bool(ids & set(self._bringing_up))
@@ -2949,7 +2972,7 @@ class Workspaces:
         but for one whose container a rebuild replaces just now, one stopped and one being
         stopped or started, none of which is reached; with its rebuild, whether one may be asked
         for now (``rebuild_refusal``, as the route asks), whether it may be stopped or started
-        now (``_power_refusal``), and whether a Stop or a Start of it is under way."""
+        now (``_power_refusal``), and whether it is being stopped or started (``starting``)."""
 
         def shown(workspace: Workspace) -> dict:
             entry = {
@@ -3018,9 +3041,15 @@ class Workspaces:
         server that runs already is refused and its record is left as it is. A workspace that is
         no longer ready by the time the lock is had, one deleted, stopped or being stopped
         meanwhile among them, is refused (``_still_ready``), and so is one whose container a
-        rebuild has begun to replace (``_not_switching``): nothing is started in it."""
+        rebuild has begun to replace (``_not_switching``), and one being started by another
+        thread (``workspace_starting``), whose start commands may yet configure its Claude:
+        nothing is started in it. A Start's own thread starts the server it brought up."""
         with self.person_lock(workspace.person), self.lock(workspace.id), answered():
             self._still_ready(workspace.id)
+            with self._changed:
+                starter = self._bringing_up.get(workspace.id)
+            if starter not in (None, threading.current_thread()):
+                raise Problem("workspace_starting")
             con = self._con()
             try:
                 account, signing_out = people.claude_account(con, workspace.person)
@@ -3482,32 +3511,40 @@ class Workspaces:
         (``_working_on``). With ``only_switching``, only a ready workspace in the switch that no
         thread works on is looked at (``_left_in_switch``). A stopped workspace follows its
         container (``_restore_halted``). Why a lost container could not be made again, where
-        nothing is raised, is said to ``report`` (a Start's)."""
+        nothing is raised, is said to ``report`` (a Start's). From the container's start, until
+        its start commands have run, it is being started (``_mark_starting``), unless its
+        container was kept running or a switch cut short is put back."""
         if self._being_made(workspace.id):
             return
-        with self.lock(workspace.id):
-            now = self.get(workspace.id)
-            if now is None or self._being_made(workspace.id):
-                return
-            if only_switching and not self._left_in_switch(now):
-                return
-            if now.state == FAILED and now.rebuild_state is not None:
-                self._restore_failed_rebuild(now)
-                return
-            if now.state == HALTED:
-                if not self._restore_halted(now):
+        mine = False
+        try:
+            with self.lock(workspace.id):
+                now = self.get(workspace.id)
+                if now is None or self._being_made(workspace.id):
                     return
+                if only_switching and not self._left_in_switch(now):
+                    return
+                if now.state == FAILED and now.rebuild_state is not None:
+                    self._restore_failed_rebuild(now)
+                    return
+                if now.state == HALTED:
+                    if not self._restore_halted(now):
+                        return
+                    now = self.get(now.id)
+                elif now.state != READY:
+                    self._restore_one(now)
+                    return
+                again = self._restore_rebuild(now)  # a rebuild a restart cut short
                 now = self.get(now.id)
-            elif now.state != READY:
-                self._restore_one(now)
-                return
-            again = self._restore_rebuild(now)  # a rebuild a restart cut short
-            now = self.get(now.id)
-            lost = not self.runtime.exists(now.container)
-            kept = not lost and self.runtime.running(now.container)
-            if not lost and not kept:
-                self.runtime.start(now.container)
-        self._bring_back(now, lost, kept, again, report)
+                lost = not self.runtime.exists(now.container)
+                kept = not lost and self.runtime.running(now.container)
+                if not lost and not kept:
+                    self.runtime.start(now.container)
+                mine = not again and not kept and self._mark_starting(now.id)
+            self._bring_back(now, lost, kept, again, report)
+        finally:
+            if mine:
+                self._unmark_starting(now.id)
 
     def _restore_halted(self, workspace: Workspace) -> bool:
         """Under the workspace's lock, a stopped workspace as a restore finds it: one whose
@@ -3529,16 +3566,23 @@ class Workspaces:
     def _container_back(self, workspace_id: int, report: Callable[[str], None]) -> None:
         """A ready workspace's container brought back as a restore does it, its server not
         started: started where it stopped, made again on its volume where it is lost, its start
-        commands run. What a Rebuild of a stopped workspace does first, from its own thread."""
-        with self.lock(workspace_id):
-            now = self.get(workspace_id)
-            if now is None or now.state != READY:
-                return
-            lost = not self.runtime.exists(now.container)
-            kept = not lost and self.runtime.running(now.container)
-            if not lost and not kept:
-                self.runtime.start(now.container)
-        self._bring_back(now, lost, kept, False, report)
+        commands run. What a Rebuild of a stopped workspace does first, from its own thread.
+        Meanwhile, as a restore's, it is being started (``_mark_starting``)."""
+        mine = False
+        try:
+            with self.lock(workspace_id):
+                now = self.get(workspace_id)
+                if now is None or now.state != READY:
+                    return
+                lost = not self.runtime.exists(now.container)
+                kept = not lost and self.runtime.running(now.container)
+                if not lost and not kept:
+                    self.runtime.start(now.container)
+                mine = not kept and self._mark_starting(now.id)
+            self._bring_back(now, lost, kept, False, report)
+        finally:
+            if mine:
+                self._unmark_starting(workspace_id)
 
     def _bring_back(
         self,
