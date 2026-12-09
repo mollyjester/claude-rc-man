@@ -634,6 +634,16 @@ const STATES: Record<string, State> = {
       await page.locator('.page-head button[aria-disabled="false"]').waitFor();
     },
   },
+  // Collection intervals open, beside Refresh
+  intervals: {
+    pages: ["/admin/monitor"],
+    window: true,
+    opens: async (page, path, id) => {
+      await plain(page, path, id);
+      await page.getByRole("button", { name: m.monitorIntervals }).click();
+      await page.getByRole("textbox", { name: m.monitorUsageInterval }).waitFor();
+    },
+  },
   // the Microsoft sign-in card, as the world has it: off, and nothing stored
   "microsoft-off": { pages: ["/admin/settings"], opens: plain },
   // the Microsoft sign-in card on, with both IDs and a client secret stored

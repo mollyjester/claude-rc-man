@@ -1,4 +1,6 @@
-import { formatBytes, utcMoment } from "./format";
+import { vi } from "vitest";
+
+import { formatBytes, localMoment, utcMoment } from "./format";
 
 const NBSP = "\u00a0";
 // What a figure reads as, its non-breaking space written as a plain one.
@@ -20,4 +22,15 @@ test("a moment is a date and a time in UTC, as the audit trail shows one; what i
   expect(utcMoment("2026-10-23T10:00:00+00:00")).toBe("2026-10-23 10:00:00");
   expect(utcMoment("2026-10-23T12:00:00+02:00")).toBe("2026-10-23 10:00:00");
   expect(utcMoment("planted")).toBe("planted");
+});
+
+test("a local moment is a date and a time in the browser's time zone", () => {
+  try {
+    vi.stubEnv("TZ", "Asia/Tokyo");
+    // the stub took effect: the browser's zone, as Intl has it, is the one stubbed
+    expect(new Intl.DateTimeFormat().resolvedOptions().timeZone).toBe("Asia/Tokyo");
+    expect(localMoment("2026-10-23T10:00:00+00:00")).toBe("2026-10-23 19:00:00 GMT+9");
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

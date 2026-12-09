@@ -52,6 +52,22 @@ def test_a_save_is_stored_answered_read_back_and_audited(client, settings):
 
 def test_the_snapshot_has_its_shape(client):
     made = made_workspace(client, BOB, "alpha")
+    bob = next(
+        p["id"]
+        for p in client.get("/api/people", headers=as_user(ALICE)).json()["people"]
+        if p["email"] == BOB
+    )
+    # a container's limits are the smaller of its workspace's and its person's, null for none
+    client.put(
+        f"/api/people/{bob}/limits",
+        json={"memory": "2G", "cpu": None, "pids": "500"},
+        headers=changing(ALICE),
+    )
+    client.put(
+        f"/api/people/{bob}/workspaces/{made['id']}/limits",
+        json={"memory": "1G", "cpu": None, "pids": "800"},
+        headers=changing(ALICE),
+    )
     monitor_ = client.app.state.monitor
     monitor_.usage_round()
     r = client.get("/api/monitor", headers=as_user(ALICE))
@@ -113,8 +129,10 @@ def test_the_snapshot_has_its_shape(client):
         "memory_bytes",
         "tasks",
         "disk_bytes",
+        "limits",
     }
     assert container["owner"] == BOB
+    assert container["limits"] == {"cpu_percent": None, "memory_bytes": 1024**3, "tasks": 500}
 
 
 # --- Refresh ---------------------------------------------------------------------------

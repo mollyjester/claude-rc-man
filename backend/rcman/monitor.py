@@ -673,7 +673,9 @@ class Monitor:
         try:
             people = con.execute("select id, email from people order by email").fetchall()
             workspaces = con.execute(
-                "select w.id, w.person, w.name, w.state, p.email from workspaces w "
+                "select w.id, w.person, w.name, w.state, p.email, "
+                "w.memory_mib, w.cpu_percent, w.pids, p.memory_mib as person_memory_mib, "
+                "p.cpu_percent as person_cpu_percent, p.pids as person_pids from workspaces w "
                 "join people p on p.id = w.person order by p.email, w.name, w.id"
             ).fetchall()
             return people, workspaces, db.install_id(con)
@@ -901,6 +903,7 @@ class Monitor:
                     "state": w["state"],
                     **usage.get("containers", {}).get(w["id"], _NO_USAGE),
                     "disk_bytes": sizes.get(w["id"]),
+                    "limits": _limits_of(w),
                 }
                 for w in workspaces
             ]
@@ -1068,6 +1071,25 @@ def _usage_figures(reading: UnitReading | None, cpu: float | None) -> dict:
     if reading is None:
         return dict(_NO_USAGE)
     return {"cpu_percent": cpu, "memory_bytes": reading.memory_bytes, "tasks": reading.tasks}
+
+
+def _smaller(own: int | None, person: int | None) -> int | None:
+    """The lower of two limits, None where neither is one."""
+    held = [value for value in (own, person) if value is not None]
+    return min(held) if held else None
+
+
+def _limits_of(workspace: sqlite3.Row) -> dict:
+    """What a workspace's container may use: the smaller of the workspace's limit and its
+    person's (limits.py), the kernel holding it to both, as the snapshot gives its figures: CPU in
+    percent of one core, memory with swap in bytes, since a memory limit allows no swap, and
+    processes; None where neither has one."""
+    memory = _smaller(workspace["memory_mib"], workspace["person_memory_mib"])
+    return {
+        "cpu_percent": _smaller(workspace["cpu_percent"], workspace["person_cpu_percent"]),
+        "memory_bytes": None if memory is None else memory * limits.MEBIBYTE,
+        "tasks": _smaller(workspace["pids"], workspace["person_pids"]),
+    }
 
 
 def _sum(workspaces: list[int], sizes: dict[int, int | None] | None) -> int | None:

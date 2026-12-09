@@ -1,15 +1,33 @@
-import { Fragment, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import {
+  type FormEvent,
+  Fragment,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { ADMIN } from "./AdminPages";
 import { type ApiError, api } from "./api";
-import { formatBytes, formatCount, formatPercent, formatSeconds, utcMoment } from "./format";
-import { MonitorIcon, RefreshIcon } from "./Icons";
+import { formatBytes, formatCount, formatPercent, localMoment } from "./format";
+import { ClockIcon, DownIcon, MonitorIcon, RefreshIcon, UpIcon } from "./Icons";
 import { MessageBar } from "./MessageBar";
 import { m } from "./messages";
-import { asApiError, ProblemView } from "./ProblemView";
+import { asApiError, ProblemView, useFieldErrors } from "./ProblemView";
 import { WorkspaceBadge } from "./Servers";
+import {
+  asSent,
+  INTERVAL_LABELS,
+  type Interval,
+  IntervalFields,
+  type Monitoring,
+} from "./ServiceSettings";
 import { ROLE, TableScroll } from "./TableScroll";
+import { usePopup } from "./usePopup";
 
 // What GET /api/monitor answers (backend/rcman/routers/monitor.py). A figure not known is null,
 // never 0; a scope that is off is null.
@@ -26,6 +44,9 @@ type ContainerFigures = Usage & {
   owner: string;
   state: string;
   disk_bytes: number | null;
+  // What the container may use: the smaller of its workspace's limit and its person's, null
+  // where neither has one.
+  limits: Usage;
 };
 type Filesystem = {
   path: string;
@@ -62,25 +83,35 @@ type Snapshot = {
   containers: ContainerFigures[] | null;
 };
 
-// The monitor's settings, as GET /api/monitor/settings has them: the page reads them only to
-// say how often each round runs. They are changed on the Service settings page
-// (src/ServiceSettings.tsx).
-type Settings = { usage_interval_seconds: number; disk_interval_seconds: number };
+// A percent of one core in a core.
+const PERCENT_PER_CORE = 100;
 
 // How often the page reads what is known again: it reads what rcman collected, and collects
 // nothing itself, so a read costs rcman little.
 export const MONITOR_POLL_MS = 5000;
+
+// The later of two collection times, null where neither round has collected; a time that is not
+// one is taken as it is only where there is no other.
+function later(a: string | null, b: string | null): string | null {
+  if (a === null || b === null) return a ?? b;
+  return new Date(b).getTime() > new Date(a).getTime() ? b : a;
+}
+
 // The Monitor page, for administrators: what the host, rcman's own storage, each person and each
-// workspace container use now, as rcman last collected it, read again every MONITOR_POLL_MS; how
-// often each round runs, from the monitor's settings, read once; and Refresh, which asks rcman
-// to collect every reading again at once.
+// workspace container use now, as rcman last collected it, read again every MONITOR_POLL_MS;
+// when it last collected, in the browser's time zone; the two intervals of collection, from the
+// monitor's settings, which Collection intervals changes; and Refresh, which asks rcman to collect
+// every reading again at once.
 export function Monitor() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   // Why the last read of the figures failed; the figures read before stay shown.
   const [readError, setReadError] = useState<ApiError | null>(null);
-  // The settings as saved, for the live region to say how often each round runs.
-  const [saved, setSaved] = useState<Settings | null>(null);
+  // The settings as saved, which Collection intervals shows and saves with the scopes unchanged.
+  const [saved, setSaved] = useState<Monitoring | null>(null);
   const [settingsError, setSettingsError] = useState<ApiError | null>(null);
+  // Whether Collection intervals saved, which the header's status region says until it opens again.
+  const [intervalsSaved, setIntervalsSaved] = useState(false);
+  const forgetSaved = useCallback(() => setIntervalsSaved(false), []);
   // The last read asked for, settled either way, which the next waits for: reads never overlap.
   const inflight = useRef<Promise<void>>(Promise.resolve());
   // A read now, after those out, its answer shown as a poll's is; set by the reading effect.
@@ -90,7 +121,7 @@ export function Monitor() {
   const [refreshError, setRefreshError] = useState<ApiError | null>(null);
 
   useEffect(() => {
-    api.get<{ settings: Settings }>("/api/monitor/settings").then(
+    api.get<{ settings: Monitoring }>("/api/monitor/settings").then(
       (answer) => setSaved(answer.settings),
       (e) => setSettingsError(asApiError(e)),
     );
@@ -150,44 +181,57 @@ export function Monitor() {
     }
   }
 
-  // The live region's words change only when a round collects, or the intervals saved change:
-  // a read that finds the same times leaves it as it is.
-  const usageAt = snapshot?.usage.collected_at;
-  const diskAt = snapshot?.disk.collected_at;
-  const usageEvery = saved?.usage_interval_seconds;
-  const diskEvery = saved?.disk_interval_seconds;
+  // The live region's words change only when the later collection time does: a read that finds
+  // the same times leaves it as it is.
+  const usageAt = snapshot?.usage.collected_at ?? null;
+  const diskAt = snapshot?.disk.collected_at ?? null;
+  const latest = snapshot === null ? undefined : later(usageAt, diskAt);
   const collected = useMemo(() => {
-    if (usageAt === undefined || diskAt === undefined) return "";
-    const said = (round: string, at: string | null, every: number | undefined) =>
-      m.monitorCollected(
-        round,
-        at === null ? null : utcMoment(at),
-        every === undefined ? null : formatSeconds(every),
-      );
-    return `${said(m.monitorUsage, usageAt, usageEvery)} ${said(m.monitorDisk, diskAt, diskEvery)}`;
-  }, [usageAt, diskAt, usageEvery, diskEvery]);
+    if (latest === undefined) return null;
+    if (latest === null) return m.monitorNotCollectedYet;
+    return (
+      <>
+        {m.monitorLastCollected} <time dateTime={latest}>{localMoment(latest)}</time>
+      </>
+    );
+  }, [latest]);
 
   return (
     <section className="cards">
       <div className="page-head">
         <h1>{m.monitorTitle}</h1>
-        {/* its name stays Refresh while its words say it is busy */}
-        <button
-          type="button"
-          className={refreshing ? "spinning" : undefined}
-          aria-label={m.monitorRefresh}
-          aria-disabled={refreshing}
-          onClick={refresh}
-        >
-          <RefreshIcon />
-          {refreshing ? m.monitorRefreshing : m.monitorRefresh}
-        </button>
+        <div className="monitor-controls">
+          {/* the live region of the collection: when rcman last collected, and that the
+              intervals were saved */}
+          <p role="status" className="monitor-collected muted">
+            {intervalsSaved && <span>{m.monitorIntervalsSaved} </span>}
+            {collected}
+          </p>
+          {saved && (
+            <CollectionIntervals
+              saved={saved}
+              usageAt={usageAt}
+              diskAt={diskAt}
+              onSaved={(settings) => {
+                setSaved(settings);
+                setIntervalsSaved(true);
+              }}
+              onOpen={forgetSaved}
+            />
+          )}
+          {/* its name stays Refresh while its words say it is busy */}
+          <button
+            type="button"
+            className={refreshing ? "spinning" : undefined}
+            aria-label={m.monitorRefresh}
+            aria-disabled={refreshing}
+            onClick={refresh}
+          >
+            <RefreshIcon />
+            {refreshing ? m.monitorRefreshing : m.monitorRefresh}
+          </button>
+        </div>
       </div>
-      <p className="page-intro muted">{m.monitorIntro}</p>
-      {/* the live region of the collection: when each round last collected */}
-      <p role="status" className="monitor-collected muted">
-        {collected}
-      </p>
       <ProblemView error={readError} />
       <ProblemView error={refreshError} />
       <ProblemView error={settingsError} />
@@ -203,10 +247,138 @@ export function Monitor() {
           <HostCard host={snapshot.host} />
           <StorageCard storage={snapshot.storage} />
           <PeopleCard people={snapshot.people} />
-          <ContainersCard containers={snapshot.containers} />
+          <ContainersCard containers={snapshot.containers} host={snapshot.host} />
         </>
       )}
     </section>
+  );
+}
+
+// Collection intervals: an icon-only button beside Refresh that opens a pop-up of the two
+// intervals, each with when its round last collected, saved with the scopes as they are. A save
+// closes it, focus back on its button, unless it was left closed meanwhile, and the page says it
+// was saved (onSaved); opening it again takes that away (onOpen).
+function CollectionIntervals({
+  saved,
+  usageAt,
+  diskAt,
+  onSaved,
+  onOpen,
+}: {
+  saved: Monitoring;
+  usageAt: string | null;
+  diskAt: string | null;
+  onSaved: (settings: Monitoring) => void;
+  onOpen: () => void;
+}) {
+  const popup = usePopup("CollectionIntervals");
+  useEffect(() => {
+    if (popup.open) onOpen();
+  }, [popup.open, onOpen]);
+  const done = (settings: Monitoring) => {
+    onSaved(settings);
+    if (popup.isOpen()) popup.close(true);
+  };
+  return (
+    <div ref={popup.rootRef}>
+      <button
+        type="button"
+        className="subtle monitor-intervals-button"
+        aria-label={m.monitorIntervals}
+        title={m.monitorIntervals}
+        {...popup.buttonProps}
+      >
+        <ClockIcon />
+      </button>
+      {popup.open && (
+        <div className="popover monitor-intervals-panel" {...popup.panelProps}>
+          <IntervalsForm
+            saved={saved}
+            usageAt={usageAt}
+            diskAt={diskAt}
+            onSaved={done}
+            onCancel={() => popup.close(true)}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+// The intervals as typed, filled with those saved each time the pop-up opens.
+const typed = (settings: Monitoring): Record<Interval, string> => ({
+  usage_interval_seconds: String(settings.usage_interval_seconds),
+  disk_interval_seconds: String(settings.disk_interval_seconds),
+});
+
+// The pop-up's form: opened, focus goes to its first field; Save, its one primary button, is
+// disabled while its save is out, and a refusal is shown under the field it is about.
+function IntervalsForm({
+  saved,
+  usageAt,
+  diskAt,
+  onSaved,
+  onCancel,
+}: {
+  saved: Monitoring;
+  usageAt: string | null;
+  diskAt: string | null;
+  onSaved: (settings: Monitoring) => void;
+  onCancel: () => void;
+}) {
+  const [values, setValues] = useState(() => typed(saved));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const fields = useFieldErrors(error);
+  const when = (at: string | null) => m.monitorRoundCollected(at === null ? null : localMoment(at));
+
+  useEffect(() => {
+    fields.form.current?.querySelector("input")?.focus();
+  }, [fields.form]);
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const answer = await api.put<{ settings: Monitoring }>("/api/monitor/settings", {
+        ...saved,
+        usage_interval_seconds: asSent(values.usage_interval_seconds),
+        disk_interval_seconds: asSent(values.disk_interval_seconds),
+      });
+      onSaved(answer.settings);
+    } catch (e) {
+      setError(asApiError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <form noValidate onSubmit={save} ref={fields.form} aria-busy={busy}>
+        <IntervalFields
+          values={values}
+          onChange={(name, value) => setValues((current) => ({ ...current, [name]: value }))}
+          fields={fields}
+          help={{ usage_interval_seconds: when(usageAt), disk_interval_seconds: when(diskAt) }}
+        />
+        <div className="actions">
+          <button
+            type="submit"
+            className="primary"
+            disabled={busy}
+            aria-label={m.monitorIntervalsSave}
+          >
+            {m.save}
+          </button>
+          <button type="button" onClick={onCancel}>
+            {m.cancel}
+          </button>
+        </div>
+      </form>
+      <ProblemView error={error} labels={INTERVAL_LABELS} inline />
+    </>
   );
 }
 
@@ -241,6 +413,46 @@ function Figure({ value, aside }: { value: string | null; aside?: string | null 
   );
 }
 
+// A figure over a bar of how much of its maximum it is: a meter from 0 to the maximum, its value
+// held to it, named by what it is of, which reads as `text`, the real figure, and draws the text
+// over it (`children`, or `text`). `limited` marks a maximum that is a limit, which a tick at its
+// end shows.
+function Bar({
+  value,
+  max,
+  text,
+  name,
+  labelledBy,
+  limited = false,
+  children,
+}: {
+  value: number;
+  max: number;
+  text: string;
+  name?: string;
+  labelledBy?: string;
+  limited?: boolean;
+  children?: ReactNode;
+}) {
+  const share = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a <meter> draws its own gauge and holds no text, and the figure is drawn over the fill
+    <div
+      role="meter"
+      className={limited ? "bar limited" : "bar"}
+      aria-label={name}
+      aria-labelledby={labelledBy}
+      aria-valuemin={0}
+      aria-valuemax={max}
+      aria-valuenow={Math.min(value, max)}
+      aria-valuetext={text}
+    >
+      <span className="bar-fill" style={{ inlineSize: `${share * 100}%` }} />
+      <span className="bar-text">{children ?? text}</span>
+    </div>
+  );
+}
+
 // A part whose scope is switched off: what is not there, and the way to the page that holds the
 // monitoring settings.
 function Off({ scope }: { scope: string }) {
@@ -258,40 +470,91 @@ function Off({ scope }: { scope: string }) {
   );
 }
 
-const LIST = new Intl.ListFormat("en", { type: "conjunction" });
+// A fact of the Host card: its name, and its figure, over a bar where its maximum is known.
+type HostFact = {
+  key: string;
+  term: ReactNode;
+  value: number | null;
+  max: number | null;
+  shown: string | null;
+  aside: string | null;
+};
 
+// The facts of a list, each name labelling its bar.
+function HostFacts({ facts }: { facts: HostFact[] }) {
+  const base = useId();
+  return (
+    <dl className="facts monitor-figures">
+      {facts.map((fact, i) => {
+        const term = `${base}-${i}`;
+        const text = fact.aside ? `${fact.shown} ${fact.aside}` : (fact.shown ?? "");
+        return (
+          <Fragment key={fact.key}>
+            <dt id={term}>{fact.term}</dt>
+            <dd>
+              {fact.value !== null && fact.max !== null && fact.shown !== null ? (
+                <Bar value={fact.value} max={fact.max} text={text} labelledBy={term}>
+                  <Figure value={fact.shown} aside={fact.aside} />
+                </Bar>
+              ) : (
+                <Figure value={fact.shown} aside={fact.aside} />
+              )}
+            </dd>
+          </Fragment>
+        );
+      })}
+    </dl>
+  );
+}
+
+// The host: CPU out of every core, memory out of the total and each filesystem out of its size
+// as bars, all as wide as the widest of their texts (src/styles.css), and the processes plain.
 function HostCard({ host }: { host: Host | null }) {
   const heading = useId();
   const filesystems = useId();
-  const rows: [string, ReactNode][] =
+  const facts: HostFact[] =
     host === null
       ? []
       : [
-          [
-            m.monitorCpu,
-            <Figure
-              key="cpu"
-              value={host.cpu_percent === null ? null : formatPercent(host.cpu_percent)}
-              aside={host.cpus === null ? null : m.monitorCores(host.cpus)}
-            />,
-          ],
-          [
-            m.monitorMemory,
-            <Figure
-              key="memory"
-              value={host.memory_used_bytes === null ? null : formatBytes(host.memory_used_bytes)}
-              aside={
-                host.memory_total_bytes === null
-                  ? null
-                  : m.monitorMemoryOf(formatBytes(host.memory_total_bytes))
-              }
-            />,
-          ],
-          [
-            m.monitorProcesses,
-            <Figure key="tasks" value={host.tasks === null ? null : formatCount(host.tasks)} />,
-          ],
+          {
+            key: "cpu",
+            term: m.monitorCpu,
+            value: host.cpu_percent,
+            max: host.cpus === null ? null : host.cpus * PERCENT_PER_CORE,
+            shown: host.cpu_percent === null ? null : formatPercent(host.cpu_percent),
+            aside: host.cpus === null ? null : m.monitorCores(host.cpus),
+          },
+          {
+            key: "memory",
+            term: m.monitorMemory,
+            value: host.memory_used_bytes,
+            max: host.memory_total_bytes,
+            shown: host.memory_used_bytes === null ? null : formatBytes(host.memory_used_bytes),
+            aside:
+              host.memory_total_bytes === null
+                ? null
+                : m.monitorMemoryOf(formatBytes(host.memory_total_bytes)),
+          },
+          {
+            key: "tasks",
+            term: m.monitorProcesses,
+            value: host.tasks,
+            max: null,
+            shown: host.tasks === null ? null : formatCount(host.tasks),
+            aside: null,
+          },
         ];
+  const disks: HostFact[] = (host?.disks ?? []).map((disk) => ({
+    key: `${disk.path}|${disk.roles.join()}`,
+    term: <code translate="no">{disk.path}</code>,
+    value: disk.used_bytes,
+    max: disk.size_bytes,
+    shown: disk.used_bytes === null ? null : formatBytes(disk.used_bytes),
+    aside:
+      disk.size_bytes === null || disk.available_bytes === null
+        ? null
+        : m.monitorDiskOf(formatBytes(disk.size_bytes), formatBytes(disk.available_bytes)),
+  }));
   return (
     <section aria-labelledby={heading} className="card monitor-host">
       <h2 id={heading} className="card-title">
@@ -300,70 +563,43 @@ function HostCard({ host }: { host: Host | null }) {
       {host === null ? (
         <Off scope={m.monitorHost} />
       ) : (
-        <>
-          <dl className="facts monitor-figures">
-            {rows.map(([term, value]) => (
-              <Fragment key={term}>
-                <dt>{term}</dt>
-                <dd>{value}</dd>
-              </Fragment>
-            ))}
-          </dl>
-          {host.disks.length > 0 && (
-            <section aria-labelledby={filesystems}>
+        // one grid, which each list shares, so that every bar is as wide as the widest
+        <div className="monitor-host-body">
+          <HostFacts facts={facts} />
+          {disks.length > 0 && (
+            <section aria-labelledby={filesystems} className="monitor-filesystems">
               <h3 id={filesystems} className="monitor-subhead">
                 {m.monitorFilesystems}
               </h3>
               <p className="monitor-note muted">{m.monitorFilesystemsLine}</p>
-              <dl className="facts monitor-figures">
-                {host.disks.map((disk) => (
-                  <Fragment key={`${disk.path}|${disk.roles.join()}`}>
-                    <dt>
-                      <code translate="no">{disk.path}</code>
-                    </dt>
-                    <dd>
-                      <Figure
-                        value={disk.used_bytes === null ? null : formatBytes(disk.used_bytes)}
-                        aside={
-                          disk.size_bytes === null || disk.available_bytes === null
-                            ? null
-                            : m.monitorDiskOf(
-                                formatBytes(disk.size_bytes),
-                                formatBytes(disk.available_bytes),
-                              )
-                        }
-                      />{" "}
-                      <span className="filesystem-of muted">
-                        {m.monitorFilesystemOf(
-                          LIST.format(disk.roles.map((role) => m.monitorRoles[role] ?? role)),
-                        )}
-                      </span>
-                    </dd>
-                  </Fragment>
-                ))}
-              </dl>
+              <HostFacts facts={disks} />
             </section>
           )}
-        </>
+        </div>
       )}
     </section>
   );
 }
 
-// rcman's own use of the disk: each part and their total, each large in tabular numerals, the
-// total set apart by a rule; a part not read is Not known, and so is the total then. Each name
-// and its figure are a group of their own (a div, as a list of facts may have), the total's the
-// row the rule is drawn on.
+// rcman's own use of the disk: each part, largest first, those not read after them, and their
+// total, each large in tabular numerals, the total set apart by a rule; a part not read is Not
+// known, and so is the total then. Each name and its figure are a group of their own (a div, as
+// a list of facts may have), the total's the row the rule is drawn on.
 function StorageCard({ storage }: { storage: Storage | null }) {
   const heading = useId();
   const parts: [string, number | null][] =
     storage === null
       ? []
       : [
-          [m.monitorImages, storage.images_bytes],
-          [m.monitorWorkspaceVolumes, storage.workspace_volumes_bytes],
-          [m.monitorOtherVolumes, storage.other_volumes_bytes],
-          [m.monitorClaudeVersions, storage.claude_versions_bytes],
+          ...largestFirst<[string, number | null]>(
+            [
+              [m.monitorImages, storage.images_bytes],
+              [m.monitorWorkspaceVolumes, storage.workspace_volumes_bytes],
+              [m.monitorOtherVolumes, storage.other_volumes_bytes],
+              [m.monitorClaudeVersions, storage.claude_versions_bytes],
+            ],
+            ([, value]) => value,
+          ),
           [m.monitorStorageTotal, storage.total_bytes],
         ];
   return (
@@ -390,6 +626,17 @@ function StorageCard({ storage }: { storage: Storage | null }) {
       )}
     </section>
   );
+}
+
+// Rows by a figure, largest first, or smallest first where not descending; rows whose figure is
+// not known come last either way, in the order they came.
+function largestFirst<T>(rows: T[], figure: (row: T) => number | null, descending = true): T[] {
+  return [...rows].sort((a, b) => {
+    const x = figure(a);
+    const y = figure(b);
+    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+    return descending ? y - x : x - y;
+  });
 }
 
 // A table in a card of its own, named by its heading, or the empty state of a scope that is off.
@@ -426,7 +673,7 @@ function UsageHeadings() {
 }
 
 // A figure in a table, named by its column on the line a phone draws it in.
-function Cell({ label, value }: { label: string; value: string }) {
+function Cell({ label, value }: { label: string; value: ReactNode }) {
   return (
     <td className="number meta named" data-label={label} {...ROLE.cell}>
       {value}
@@ -477,7 +724,94 @@ function PeopleCard({ people }: { people: PersonFigures[] | null }) {
   );
 }
 
-function ContainersCard({ containers }: { containers: ContainerFigures[] | null }) {
+// The containers' figures, each by the name the address keeps a sort by, with its heading, its
+// figure, how it is written, the container's limit of it and the host's capacity, which is the
+// bar's maximum where the container has no limit of it.
+type Column = "cpu" | "memory" | "tasks" | "disk";
+type ContainerColumn = {
+  key: Column;
+  label: string;
+  figure: (row: ContainerFigures) => number | null;
+  shown: (value: number) => string;
+  limit: (row: ContainerFigures) => number | null;
+  capacity: (host: Host) => number | null;
+};
+const CONTAINER_COLUMNS: ContainerColumn[] = [
+  {
+    key: "cpu",
+    label: m.monitorCpu,
+    figure: (row) => row.cpu_percent,
+    shown: formatPercent,
+    limit: (row) => row.limits.cpu_percent,
+    capacity: (host) => (host.cpus === null ? null : host.cpus * PERCENT_PER_CORE),
+  },
+  {
+    key: "memory",
+    label: m.monitorMemoryWithSwap,
+    figure: (row) => row.memory_bytes,
+    shown: formatBytes,
+    limit: (row) => row.limits.memory_bytes,
+    capacity: (host) => host.memory_total_bytes,
+  },
+  {
+    key: "tasks",
+    label: m.monitorProcesses,
+    figure: (row) => row.tasks,
+    shown: formatCount,
+    limit: (row) => row.limits.tasks,
+    capacity: (host) => host.tasks,
+  },
+  {
+    key: "disk",
+    label: m.monitorDisk,
+    figure: (row) => row.disk_bytes,
+    shown: formatBytes,
+    limit: () => null,
+    // the filesystem of Podman's storage, which holds every workspace's disk
+    capacity: (host) =>
+      host.disks.find((disk) => disk.roles.includes("podman"))?.size_bytes ?? null,
+  },
+];
+const DEFAULT_SORT: Column = "memory";
+
+// The containers' sort, kept in the address: by a column, largest first, the default memory with
+// swap's left out of the address. Choosing a column sorts by it largest first; choosing it again
+// reverses it.
+function useSort(): [Column, boolean, (column: Column) => void] {
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("sort");
+  const column = CONTAINER_COLUMNS.find((c) => c.key === asked)?.key ?? DEFAULT_SORT;
+  const descending = params.get("order") !== "asc";
+  const choose = (next: Column) =>
+    setParams(
+      (current) => {
+        const params = new URLSearchParams(current);
+        const nextDescending = next === column ? !descending : true;
+        if (next === DEFAULT_SORT && nextDescending) {
+          params.delete("sort");
+          params.delete("order");
+        } else {
+          params.set("sort", next);
+          if (nextDescending) params.delete("order");
+          else params.set("order", "asc");
+        }
+        return params;
+      },
+      { replace: true },
+    );
+  return [column, descending, choose];
+}
+
+function ContainersCard({
+  containers,
+  host,
+}: {
+  containers: ContainerFigures[] | null;
+  host: Host | null;
+}) {
+  const [sort, descending, choose] = useSort();
+  const by = CONTAINER_COLUMNS.find((c) => c.key === sort) ?? CONTAINER_COLUMNS[0];
+  const rows = largestFirst(containers ?? [], by.figure, descending);
   return (
     <TableCard title={m.monitorContainers} off={containers === null}>
       {containers?.length === 0 ? (
@@ -485,18 +819,37 @@ function ContainersCard({ containers }: { containers: ContainerFigures[] | null 
       ) : (
         <TableScroll label={m.tableTitle}>
           {/* on a phone a list of rows: the workspace with its state at the right, then its
-              owner and the figures in a line */}
-          <table className="stacked" {...ROLE.table}>
+              owner and the figures in a line, with neither sorting nor bars */}
+          <table className="stacked monitor-containers" {...ROLE.table}>
             <thead {...ROLE.rowgroup}>
               <tr {...ROLE.row}>
                 <th {...ROLE.columnheader}>{m.everyoneWorkspace}</th>
                 <th {...ROLE.columnheader}>{m.versionsOwner}</th>
                 <th {...ROLE.columnheader}>{m.monitorState}</th>
-                <UsageHeadings />
+                {CONTAINER_COLUMNS.map((column) => {
+                  const sorted = column.key === sort;
+                  return (
+                    <th
+                      key={column.key}
+                      className="number"
+                      aria-sort={sorted ? (descending ? "descending" : "ascending") : undefined}
+                      {...ROLE.columnheader}
+                    >
+                      <button
+                        type="button"
+                        className="subtle sort"
+                        onClick={() => choose(column.key)}
+                      >
+                        {column.label}
+                        {sorted && (descending ? <DownIcon /> : <UpIcon />)}
+                      </button>
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody {...ROLE.rowgroup}>
-              {(containers ?? []).map((c) => (
+              {rows.map((c) => (
                 <tr key={c.id} {...ROLE.row}>
                   <td className="strong lead" {...ROLE.cell}>
                     {c.name}
@@ -507,7 +860,35 @@ function ContainersCard({ containers }: { containers: ContainerFigures[] | null 
                   <td className="result" {...ROLE.cell}>
                     <WorkspaceBadge state={c.state} />
                   </td>
-                  <UsageCells row={c} />
+                  {CONTAINER_COLUMNS.map((column) => {
+                    const value = column.figure(c);
+                    const limit = column.limit(c);
+                    const max = limit ?? (host === null ? null : column.capacity(host));
+                    const text = known(value, column.shown);
+                    return (
+                      <Cell
+                        key={column.key}
+                        label={column.label}
+                        value={
+                          value === null || max === null ? (
+                            text
+                          ) : (
+                            <Bar
+                              value={value}
+                              max={max}
+                              text={
+                                limit === null ? text : m.monitorOfLimit(text, column.shown(limit))
+                              }
+                              name={column.label}
+                              limited={limit !== null}
+                            >
+                              {text}
+                            </Bar>
+                          )
+                        }
+                      />
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>

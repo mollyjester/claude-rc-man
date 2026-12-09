@@ -838,19 +838,24 @@ export const m = {
   // The Monitor page, for administrators (src/Monitor.tsx); docs/monitor.md names its parts in
   // these words, which src/monitor-guide.test.ts holds it to.
   monitorTitle: "Monitor",
-  monitorIntro:
-    "What the host, rcman's own storage, each person and each workspace container use now, as rcman last collected it.",
   // The button beside the title that collects every reading again at once, and what it says
   // while it does.
   monitorRefresh: "Refresh",
   monitorRefreshing: "Refreshing…",
-  // The two rounds, by name, in the page's live region and in the guide.
+  // The two rounds, by name, in the guide.
   monitorUsage: "Usage",
   monitorDisk: "Disk",
-  // A round in the live region: when it last collected, in UTC, and how often it runs where that
-  // is known.
-  monitorCollected: (round: string, at: string | null, every: string | null) =>
-    `${round}: ${at === null ? "not collected yet" : `collected ${at} UTC`}${every === null ? "" : `, every ${every}`}.`,
+  // The live region beside the title's buttons: the words before the time the later round
+  // collected, in the browser's time zone, or that neither has yet.
+  monitorLastCollected: "Collected",
+  monitorNotCollectedYet: "Not collected yet",
+  // The icon-only button beside Refresh that opens the two intervals, its pop-up's Save, and,
+  // under each interval, when that round last collected, in the browser's time zone.
+  monitorIntervals: "Collection intervals",
+  monitorIntervalsSave: "Save collection intervals",
+  monitorIntervalsSaved: "Collection intervals saved.",
+  monitorRoundCollected: (at: string | null) =>
+    at === null ? "Not collected yet." : `Last collected ${at}.`,
   monitorUsageFailed: "The last usage round failed. The figures shown are the last ones read.",
   monitorDiskFailed: "The last disk round failed. The disk figures shown are the last ones read.",
   monitorHost: "Host",
@@ -880,13 +885,8 @@ export const m = {
     `of one core; ${cores === 1 ? "1 core" : `${cores} cores`} in all`,
   monitorMemoryOf: (total: string) => `used of ${total}`,
   monitorDiskOf: (size: string, free: string) => `used of ${size}, ${free} free`,
-  // Under a filesystem's figures: what of rcman's it holds (monitorRoles), as a list.
-  monitorFilesystemOf: (folders: string) => `Holds ${folders}`,
-  monitorRoles: {
-    database: "rcman's database",
-    root: "the host's root folder",
-    podman: "Podman's storage",
-  } as Record<string, string>,
+  // What a container's bar reads as where its maximum is its limit.
+  monitorOfLimit: (figure: string, limit: string) => `${figure} of the ${limit} limit`,
   // A figure rcman could not read, never shown as zero.
   monitorNotKnown: "Not known",
   // A part whose scope is switched off: an empty state that leads to the settings.

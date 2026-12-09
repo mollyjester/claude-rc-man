@@ -9,21 +9,27 @@ history and no chart: each figure is the one the last round read.
 
 ## What is shown
 
-Under the page's title, one line says when each round, **Usage** and **Disk**,
-last collected, in UTC, and how often it runs; a screen reader announces it when a
-round collects again. Under it, a round whose last run failed says so, with what it
-failed with, and the figures stay those it last read. When the page cannot reach
-rcman, it says so too, and keeps showing what it read before.
+Beside the page's title, before **Collection intervals** and **Refresh**, one line
+says when rcman last collected, the later of its two rounds, **Usage** and **Disk**,
+in your browser's time zone, whose short name follows the time; a screen reader
+announces it when a round collects again. Under the title, a round whose last run
+failed says so, with what it failed with, and the figures stay those it last read.
+When the page cannot reach rcman, it says so too, and keeps showing what it read
+before.
 
 - **Host**: the CPU in use, as a percent of one core, beside how many cores there
   are; the memory in use (the total less what is available) and the total; the
   processes running, threads counting; and, under **Filesystems**, each filesystem
-  by the path of a folder on it, with what is used, its size and what is free, and
-  which of rcman's database, the host's root folder and Podman's storage it holds.
-  Folders on one filesystem share one line. Each line is the whole filesystem:
-  what everything on it uses, the rest of the host's files among it, not only
-  rcman's. rcman's own share is under **Storage**.
-- **Storage**: what of the disk is rcman's own, by part, and their total:
+  by the path of a folder on it: rcman's database, the host's root folder and
+  Podman's storage, with what is used, its size and what is free. Folders on one
+  filesystem share one line. Each line is the whole filesystem: what everything on
+  it uses, the rest of the host's files among it, not only rcman's. rcman's own
+  share is under **Storage**. The CPU, the memory and each filesystem are drawn as
+  bars, filled by how much of every core, of the total memory and of the
+  filesystem's size is in use, with the figures written over them; the bars are
+  all as wide as the widest of their figures.
+- **Storage**: what of the disk is rcman's own, by part, the largest first and any
+  not read yet after them, and their total:
   - **Images**: the images rcman's Podman holds, each layer counted once however
     many images share it. It counts layers that belong to no image too, such as
     those a build or a load that was killed leaves, until rcman's check of Podman's
@@ -44,8 +50,21 @@ rcman, it says so too, and keeps showing what it read before.
   with what its container uses, in the same columns. A workspace its person or an
   administrator stopped is shown as Stopped (see
   [Stopping and starting a workspace](workspaces.md#stopping-and-starting-a-workspace)).
+  The rows are sorted by **Memory with swap**, the largest first; choosing the heading
+  of **CPU**, **Memory with swap**, **Processes** or **Disk** sorts by that column, the
+  largest first, and choosing it again reverses it. Rows whose figure is **Not known**
+  come last either way. The sort is kept in the page's address. Each of those four
+  figures is drawn as a bar, filled by how much of its maximum is in use. For CPU,
+  memory and processes the maximum is the container's limit, where its workspace or
+  its person has one (the smaller of the two, see [Limits](users.md#limits)), marked
+  by a tick at the bar's end and named in what a screen reader reads of the bar;
+  otherwise, and always for **Disk**, it is what the host has: every core, its total
+  memory, the processes running on it, or the size of the filesystem of Podman's
+  storage. A figure with no maximum known is written alone. Each column's bars are
+  as wide as its widest text.
 
-On a phone each table is a list, a row for each person or workspace.
+On a phone each table is a list, a row for each person or workspace, with neither
+bars nor sorting.
 
 A part whose scope is switched off says **Not collected**, with a link to the
 **Service settings** page, where it is switched on again.
@@ -108,7 +127,14 @@ due one interval after the refreshed one.
 
 How often each round runs, and which of **Host**, **People**, **Containers** and
 **Storage** are collected, are set on the **Service settings** page (see
-[Monitoring](service-settings.md#monitoring)).
+[Monitoring](service-settings.md#monitoring)); the two intervals are also set here.
+
+**Collection intervals**, the clock beside **Refresh**, opens the two intervals in
+seconds, filled with those saved, each with when its round last collected, in your
+browser's time zone. **Save** there saves them as the Monitoring card on **Service
+settings** does, the scopes left as they are, closes them, and the line beside the
+title says they were saved; **Cancel** closes them unsaved. The page itself reads
+the figures again every few seconds whatever the intervals are.
 
 ## What it does not cover
 

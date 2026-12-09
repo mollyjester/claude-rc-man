@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 
+import { localMoment } from "./format";
 import { MONITOR_POLL_MS } from "./Monitor";
 import { m } from "./messages";
 import { ADMIN_USER, fakeApi, NOTHING_TO_ATTEND, type Reply, type Routes } from "./test/fakeApi";
@@ -13,7 +14,8 @@ const DISK_AT = "2026-10-23T09:00:00+00:00";
 
 type Snapshot = Record<string, unknown>;
 
-const UNKNOWN = { cpu_percent: null, memory_bytes: null, tasks: null, disk_bytes: null };
+const NO_LIMITS = { cpu_percent: null, memory_bytes: null, tasks: null };
+const UNKNOWN = { ...NO_LIMITS, disk_bytes: null };
 
 // What GET /api/monitor answers with every scope on, after a round of each.
 const SNAPSHOT: Snapshot = {
@@ -25,7 +27,7 @@ const SNAPSHOT: Snapshot = {
   storage: {
     images_bytes: 13_500_000_000,
     workspace_volumes_bytes: 10_600_000_000,
-    other_volumes_bytes: 250_000_000,
+    other_volumes_bytes: 20_000_000_000,
     claude_versions_bytes: null,
     total_bytes: null,
   },
@@ -74,9 +76,36 @@ const SNAPSHOT: Snapshot = {
       memory_bytes: 812_000_000,
       tasks: 31,
       disk_bytes: 1_500_000_000,
+      // limited in memory only, by its workspace or its person
+      limits: { ...NO_LIMITS, memory_bytes: 1_000_000_000 },
     },
-    { id: 2, name: "beta", owner: "alice@example.com", state: "failed", ...UNKNOWN },
-    { id: 3, name: "gamma", owner: "alice@example.com", state: "halted", ...UNKNOWN },
+    {
+      id: 2,
+      name: "beta",
+      owner: "alice@example.com",
+      state: "failed",
+      ...UNKNOWN,
+      limits: NO_LIMITS,
+    },
+    {
+      id: 3,
+      name: "gamma",
+      owner: "alice@example.com",
+      state: "halted",
+      ...UNKNOWN,
+      limits: NO_LIMITS,
+    },
+    {
+      id: 4,
+      name: "delta",
+      owner: "bob@example.com",
+      state: "ready",
+      cpu_percent: 1,
+      memory_bytes: 2_000_000_000,
+      tasks: 12,
+      disk_bytes: 500_000_000,
+      limits: NO_LIMITS,
+    },
   ],
 };
 
@@ -122,39 +151,67 @@ const cells = async (table: string, row: RegExp) => {
     .map((cell) => read(cell));
 };
 
-test("the host card shows CPU, memory, processes and each whole filesystem, and the Storage card rcman's own use by part", async () => {
-  api();
-  renderApp(PATH);
+// A meter's figures: its value, its maximum and what it reads.
+const meter = (element: HTMLElement) => [
+  element.getAttribute("aria-valuenow"),
+  element.getAttribute("aria-valuemax"),
+  read(element),
+];
+
+test("the host card shows CPU, memory and each whole filesystem as bars, the Storage card rcman's own use by part, largest first, and the last collection in local time", async () => {
+  vi.stubEnv("TZ", "Asia/Tokyo");
+  try {
+    api();
+    renderApp(PATH);
+    // the later of the two rounds' times, in the browser's zone, in the live region
+    const at = await screen.findByText("2026-10-23 19:00:00 GMT+9", { selector: "time" });
+    expect(at).toHaveAttribute("datetime", USAGE_AT);
+    expect(at.closest('[role="status"]')).not.toBeNull();
+    expect(screen.queryByText(/UTC/)).toBeNull();
+    expect(document.querySelector(".page-intro")).toBeNull();
+  } finally {
+    vi.unstubAllEnvs();
+  }
   const host = await card(m.monitorHost);
-  await within(host).findByText(m.monitorCpu, { selector: "dt" });
-  expect(read(fact(host, m.monitorCpu))).toBe("250.5% of one core; 8 cores in all");
-  expect(read(fact(host, m.monitorMemory))).toBe("6.2 GB used of 16.8 GB");
+  // CPU out of every core, memory out of the total, each filesystem out of its size
+  expect(meter(within(host).getByRole("meter", { name: m.monitorCpu }))).toEqual([
+    "250.5",
+    "800",
+    "250.5% of one core; 8 cores in all",
+  ]);
+  expect(meter(within(host).getByRole("meter", { name: m.monitorMemory }))).toEqual([
+    "6200000000",
+    "16800000000",
+    "6.2 GB used of 16.8 GB",
+  ]);
+  expect(meter(within(host).getByRole("meter", { name: "/var/lib/rcman" }))).toEqual([
+    "45000000000",
+    "100000000000",
+    "45 GB used of 100 GB, 50 GB free",
+  ]);
+  // processes plain, and a filesystem not read is Not known, with nothing about what it holds
   expect(read(fact(host, m.monitorProcesses))).toBe("412");
+  expect(read(fact(host, "/srv/podman/storage"))).toBe(m.monitorNotKnown);
+  expect(within(host).queryByText(/^Holds/)).toBeNull();
   // the main figures in large tabular numerals
   for (const term of [m.monitorCpu, m.monitorMemory, m.monitorProcesses])
     expect(fact(host, term)?.querySelector(".figure")).not.toBeNull();
-  // each filesystem by its path, with the folders it holds in words
-  expect(read(fact(host, "/var/lib/rcman"))).toBe(
-    `45 GB used of 100 GB, 50 GB free ${m.monitorFilesystemOf("rcman's database and the host's root folder")}`,
-  );
-  expect(read(fact(host, "/srv/podman/storage"))).toBe(
-    `${m.monitorNotKnown} ${m.monitorFilesystemOf("Podman's storage")}`,
-  );
   // each filesystem said to be the whole of it, not rcman's share
   expect(within(host).getByText(m.monitorFilesystemsLine)).toBeInTheDocument();
-  // rcman's own use, by part, and their total; a part not known reads so, and so does the total
+  // rcman's own use, by part, largest first, those not known after them, and their total last;
+  // a part not known reads so, and so does the total
   const storage = await card(m.monitorStorage);
   expect(within(storage).getByText(m.monitorStorageLine)).toBeInTheDocument();
   expect([...storage.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual([
+    m.monitorOtherVolumes,
     m.monitorImages,
     m.monitorWorkspaceVolumes,
-    m.monitorOtherVolumes,
     m.monitorClaudeVersions,
     m.monitorStorageTotal,
   ]);
   expect(read(fact(storage, m.monitorImages))).toBe("13.5 GB");
   expect(read(fact(storage, m.monitorWorkspaceVolumes))).toBe("10.6 GB");
-  expect(read(fact(storage, m.monitorOtherVolumes))).toBe("250 MB");
+  expect(read(fact(storage, m.monitorOtherVolumes))).toBe("20 GB");
   expect(read(fact(storage, m.monitorClaudeVersions))).toBe(m.monitorNotKnown);
   expect(read(fact(storage, m.monitorStorageTotal))).toBe(m.monitorNotKnown);
   expect(fact(storage, m.monitorImages)?.querySelector(".figure")).not.toBeNull();
@@ -181,9 +238,38 @@ test("the People table shows what each person's workspaces use together, and Not
   ]);
 });
 
-test("the Containers table shows each workspace's container by its name and owner, with its state", async () => {
+test("the Containers table shows each workspace's container by its name and owner, with its state, its figures as bars, sorted by memory with swap, largest first, or by a column chosen", async () => {
   api();
   renderApp(PATH);
+  const containers = await card(m.monitorContainers);
+  const names = () =>
+    within(containers)
+      .getAllByRole("row")
+      .slice(1)
+      .map((row) => read(within(row).getAllByRole("cell")[0]));
+  const heading = (name: string) => within(containers).getByRole("columnheader", { name });
+  // largest memory with swap first, those not known last
+  await waitFor(() => expect(names()).toEqual(["delta", "alpha", "beta", "gamma"]));
+  expect(heading(m.monitorMemoryWithSwap)).toHaveAttribute("aria-sort", "descending");
+  expect(heading(m.monitorCpu)).not.toHaveAttribute("aria-sort");
+  // a column chosen sorts by it, largest first
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  await user.click(within(heading(m.monitorCpu)).getByRole("button"));
+  expect(names()).toEqual(["alpha", "delta", "beta", "gamma"]);
+  expect(heading(m.monitorCpu)).toHaveAttribute("aria-sort", "descending");
+  expect(heading(m.monitorMemoryWithSwap)).not.toHaveAttribute("aria-sort");
+  // a figure's bar is out of the container's limit, marked, where it has one, and out of the
+  // host's otherwise: alpha's memory out of its limit, its CPU out of the host's cores
+  const alpha = within(containers).getByRole("row", { name: /alpha/ });
+  const memory = within(alpha).getByRole("meter", { name: m.monitorMemoryWithSwap });
+  expect(meter(memory)).toEqual(["812000000", "1000000000", "812 MB"]);
+  expect(memory).toHaveClass("limited");
+  expect(memory.getAttribute("aria-valuetext")?.replace(NBSP, " ")).toBe(
+    m.monitorOfLimit("812 MB", "1 GB"),
+  );
+  const cpu = within(alpha).getByRole("meter", { name: m.monitorCpu });
+  expect(meter(cpu)).toEqual(["7.5", "800", "7.5%"]);
+  expect(cpu).not.toHaveClass("limited");
   expect(await cells(m.monitorContainers, /alpha/)).toEqual([
     "alpha",
     "alice@example.com",
@@ -258,4 +344,34 @@ test("Refresh posts, says Refreshing… and is disabled until the snapshot stops
   await pass(MONITOR_POLL_MS);
   await waitFor(() => expect(button).toHaveAttribute("aria-disabled", "false"));
   expect(read(fact(await card(m.monitorHost), m.monitorProcesses))).toBe("999");
+});
+
+test("the collection intervals open filled with the saved ones, each with its round's last collection, and Save sends them with the scopes as they are and closes them", async () => {
+  const fake = api(SNAPSHOT, {
+    "PUT /api/monitor/settings": (call) => ({ settings: call.body }),
+  });
+  renderApp(PATH);
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  const button = await screen.findByRole("button", { name: m.monitorIntervals });
+  await user.click(button);
+  const usage = await screen.findByRole("textbox", { name: m.monitorUsageInterval });
+  const disk = screen.getByRole("textbox", { name: m.monitorDiskInterval });
+  expect(usage).toHaveFocus();
+  expect([usage, disk].map((field) => (field as HTMLInputElement).value)).toEqual(["60", "3600"]);
+  expect(usage).toHaveAccessibleDescription(m.monitorRoundCollected(localMoment(USAGE_AT)));
+  expect(disk).toHaveAccessibleDescription(m.monitorRoundCollected(localMoment(DISK_AT)));
+  await user.clear(usage);
+  await user.type(usage, "120");
+  await user.click(screen.getByRole("button", { name: m.monitorIntervalsSave }));
+  await waitFor(() => expect(fake.made("PUT", "/api/monitor/settings")).toHaveLength(1));
+  expect(fake.made("PUT", "/api/monitor/settings")[0].body).toEqual({
+    ...SETTINGS,
+    usage_interval_seconds: 120,
+  });
+  // saved: the pop-up closes, focus back on its button, and the page's status region says so
+  await waitFor(() =>
+    expect(screen.queryByRole("textbox", { name: m.monitorUsageInterval })).toBeNull(),
+  );
+  expect(button).toHaveFocus();
+  expect(screen.getByText(m.monitorIntervalsSaved).closest('[role="status"]')).not.toBeNull();
 });

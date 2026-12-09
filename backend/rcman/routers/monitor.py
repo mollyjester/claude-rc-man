@@ -22,7 +22,8 @@ def snapshot(request: Request) -> dict:
     it did not); ``refreshing``: whether a round is asked for or under way. ``host``,
     ``storage`` (rcman's own use of the disk, by part), ``people`` and ``containers`` are null
     for a scope that is off; any figure not known is null, never 0. CPU is a percent of one
-    core."""
+    core. Each container's ``limits`` (``cpu_percent``, ``memory_bytes``, ``tasks``) are the
+    smaller of its workspace's limit and its person's, each null where neither has one."""
     return request.app.state.monitor.snapshot()
 
 
