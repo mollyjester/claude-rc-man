@@ -276,6 +276,14 @@ export const UploadIcon = () => (
   </Icon>
 );
 
+// A clock face, its hands at nine o'clock: how often something runs.
+export const ClockIcon = () => (
+  <Icon>
+    <circle cx="8" cy="8" r="6" />
+    <path d="M8 4.5V8H5" />
+  </Icon>
+);
+
 // A keyboard: its keys in two rows over the space bar.
 export const KeyboardIcon = () => (
   <Icon>

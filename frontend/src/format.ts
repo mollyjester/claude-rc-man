@@ -31,15 +31,6 @@ export const formatPercent = (percent: number) => `${PERCENT.format(percent)}%`;
 
 export const formatCount = (count: number) => COUNT.format(count);
 
-// A number of seconds in the largest unit that holds it whole.
-export function formatSeconds(seconds: number): string {
-  if (seconds > 0 && seconds % 3600 === 0)
-    return `${COUNT.format(seconds / 3600)}${NBSP}${m.timeUnits.hour}`;
-  if (seconds > 0 && seconds % 60 === 0)
-    return `${COUNT.format(seconds / 60)}${NBSP}${m.timeUnits.minute}`;
-  return `${COUNT.format(seconds)}${NBSP}${m.timeUnits.second}`;
-}
-
 // How long ago something changed, in the largest unit of which it is a whole one or more,
 // rounded down: 5 min, 2 h, 3 d; under a minute, in seconds, and none below 0, as a clock that
 // differs a little could give.
@@ -60,4 +51,27 @@ export function formatAge(seconds: number): string {
 export function utcMoment(iso: string): string {
   const at = new Date(iso);
   return Number.isNaN(at.getTime()) ? iso : at.toISOString().slice(0, 19).replace("T", " ");
+}
+
+// A moment as a date and a time in the browser's own time zone, written as utcMoment writes one
+// and followed by the zone's short name, so that it is not taken for UTC; what cannot be read as
+// one is shown as it is. The zone is read at each call, so the format is made then too.
+export function localMoment(iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return iso;
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat(LANGUAGE, {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+      timeZoneName: "short",
+    })
+      .formatToParts(at)
+      .map((part) => [part.type, part.value]),
+  );
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second} ${parts.timeZoneName}`;
 }

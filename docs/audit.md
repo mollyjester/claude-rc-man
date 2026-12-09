@@ -50,7 +50,7 @@ address, and its refusal of a request for what is no port's.
 | `person.delete` | removes a person, with all their workspaces (administrators) | the person's address |
 | `person.limits` | sets the limits on what a person's workspaces may use together (administrators) | the person's address and the limits set: `memory`, `cpu` and `pids`, each `none` for no limit |
 | `workspace.limits` | sets the limits on one workspace (administrators) | the person's address, a slash and the workspace's name, then the limits set as above |
-| `monitor.settings` | saves the monitoring settings on the **Service settings** page (administrators; see [Monitoring](service-settings.md#monitoring)) | the settings saved, as JSON; none when they were refused |
+| `monitor.settings` | saves the monitoring settings on the **Service settings** page, or the two intervals under **Collection intervals** on the **Monitor** page (administrators; see [Monitoring](service-settings.md#monitoring)) | the settings saved, as JSON; none when they were refused |
 | `monitor.refresh` | presses **Refresh** on the **Monitor** page, to collect every reading again at once (administrators; see [Refresh](monitor.md#refresh)) | none |
 | `microsoft.settings` | saves the Microsoft sign-in settings on the **Service settings** page (administrators; see [Microsoft sign-in](service-settings.md#microsoft-sign-in)) | what was sent, as JSON: whether sign-in is allowed, the two IDs, and whether a client secret was sent (`secret_changed`), never the secret; none when what was sent was not valid |
 | `files.settings` | saves the files settings on the **Service settings** page (administrators; see [Files](service-settings.md#files)) | the settings saved, as JSON; none when they were refused |

@@ -6,7 +6,8 @@ import { missingNames as missing, names, unknownNames } from "./test/guideNames"
 const GUIDE = resolve(__dirname, "../../docs/monitor.md");
 
 // The names the guide must give in bold, as the page shows them: where the page is, its parts,
-// its two rounds, the button that runs them at once, and the page its settings are on.
+// its two rounds, the button that runs them at once, the one that sets their intervals, and the
+// page its settings are on.
 const NAMED = [
   m.navAdmin,
   m.navMonitor,
@@ -15,6 +16,7 @@ const NAMED = [
   m.monitorContainers,
   m.monitorStorage,
   m.monitorRefresh,
+  m.monitorIntervals,
   m.monitorUsage,
   m.monitorDisk,
   m.monitorNotKnown,

@@ -859,7 +859,9 @@ are the monotonic clock, the wait between rounds and the wall time a round is st
   unknown until the next round.
 - **The routes**, for administrators (`routers/monitor.py`): `GET /api/monitor` is
   `Monitor.snapshot`, built from the database's people and workspaces as they are now and the
-  figures kept; `GET /api/monitor/settings` answers `{"settings": ...}`; `PUT
+  figures kept, each container with its `limits` (`_limits_of`: the smaller of the workspace's
+  and its person's stored limit of each kind, memory in bytes, None where neither has one);
+  `GET /api/monitor/settings` answers `{"settings": ...}`; `PUT
   /api/monitor/settings` saves the whole set (`Monitor.save`) and answers the same, audited as
   `monitor.settings` with the settings as JSON. A value outside its bounds, or of the wrong
   type, is refused at its field. `POST /api/monitor/refresh` calls `Monitor.refresh` and answers
@@ -872,8 +874,9 @@ loops on a clock and a wait of its own, and what a round costs: with `subprocess
 df --verbose`, one `container inspect` and, with `storage` on, one `system df --format json` and
 no `systemctl`; a planted runtime that asks `systemctl` once per slice fails it.
 `tests/test_monitor_routes.py` holds the routes: a save of the settings, the snapshot's shape,
-and a press of Refresh that runs the rounds at once. The page that changes the settings is
-**Service settings** ([the guide](../docs/service-settings.md#monitoring)).
+and a press of Refresh that runs the rounds at once. The pages that change the settings are
+**Service settings** ([the guide](../docs/service-settings.md#monitoring)), and the Monitor page
+itself for the two intervals ([the guide](../docs/monitor.md#its-settings)).
 
 ## Port forwarding's settings
 

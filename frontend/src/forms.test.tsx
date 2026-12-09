@@ -144,10 +144,12 @@ function api() {
     },
     "GET /api/github": { token: true },
     "GET /api/monitor": {
-      scopes: { host: false, people: false, containers: false },
+      scopes: { host: false, people: false, containers: false, storage: false },
       usage: { collected_at: null, error: null },
       disk: { collected_at: null, error: null },
+      refreshing: false,
       host: null,
+      storage: null,
       people: null,
       containers: null,
     },
@@ -158,6 +160,7 @@ function api() {
         host: false,
         people: false,
         containers: false,
+        storage: false,
       },
     },
     "GET /api/forwarding/settings": {
@@ -259,6 +262,14 @@ const PAGES: [string, Where, () => Promise<void>][] = [
     },
   ],
   ["the service settings", "/admin/settings", async () => {}],
+  [
+    "the monitor's collection intervals",
+    "/admin/monitor",
+    async () => {
+      await userEvent.click(await screen.findByRole("button", { name: m.monitorIntervals }));
+      await screen.findByLabelText(m.monitorUsageInterval);
+    },
+  ],
   [
     "signing out of rcman",
     "/settings",

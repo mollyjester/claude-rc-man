@@ -7,8 +7,9 @@ import { m } from "./messages";
 import { asApiError, ProblemView, useFieldErrors } from "./ProblemView";
 
 // The monitor's settings, as GET and PUT /api/monitor/settings have them; their defaults and
-// bounds are the server's (backend/rcman/monitor.py).
-type Monitoring = {
+// bounds are the server's (backend/rcman/monitor.py). The two intervals are also set from the
+// Monitor page (src/Monitor.tsx), with the same fields (IntervalFields).
+export type Monitoring = {
   usage_interval_seconds: number;
   disk_interval_seconds: number;
   host: boolean;
@@ -16,7 +17,7 @@ type Monitoring = {
   containers: boolean;
   storage: boolean;
 };
-type Interval = "usage_interval_seconds" | "disk_interval_seconds";
+export type Interval = "usage_interval_seconds" | "disk_interval_seconds";
 type Scope = "host" | "people" | "containers" | "storage";
 
 // Port forwarding's settings, as GET and PUT /api/forwarding/settings have them, in the units
@@ -48,16 +49,20 @@ const INTERVALS: [Interval, string, string][] = [
   ["usage_interval_seconds", m.monitorUsageInterval, m.monitorUsageIntervalHelp],
   ["disk_interval_seconds", m.monitorDiskInterval, m.monitorDiskIntervalHelp],
 ];
+// The intervals' labels, for a refusal shown in a list (ProblemView's labels).
+export const INTERVAL_LABELS: Record<string, string> = Object.fromEntries(
+  INTERVALS.map(([name, label]) => [name, label]),
+);
 const SCOPES: [Scope, string][] = [
   ["host", m.monitorHost],
   ["people", m.monitorPeople],
   ["containers", m.monitorContainers],
   ["storage", m.monitorStorage],
 ];
-const MONITORING_LABELS = Object.fromEntries([
-  ...INTERVALS.map(([name, label]) => [name, label]),
-  ...SCOPES,
-]) as Record<string, string>;
+const MONITORING_LABELS: Record<string, string> = {
+  ...INTERVAL_LABELS,
+  ...Object.fromEntries(SCOPES),
+};
 
 const TIMEOUTS: [Timeout, string, string][] = [
   ["idle_minutes", m.forwardingIdle, m.forwardingIdleHelp],
@@ -78,7 +83,7 @@ const MICROSOFT_LABELS: Record<string, string> = {
 // A number as it is sent: a whole number as a number, anything else as typed, for the server
 // to judge.
 const WHOLE = /^\s*-?\d+\s*$/;
-const asSent = (text: string): number | string => (WHOLE.test(text) ? Number(text) : text);
+export const asSent = (text: string): number | string => (WHOLE.test(text) ? Number(text) : text);
 
 // A card's state, which its status line says: a save out, a save done, or, on the Microsoft
 // sign-in card, the redirect URI copied.
@@ -183,6 +188,33 @@ function NumberField({
   );
 }
 
+// The monitor's two intervals, in seconds, as typed: the fields the Monitoring card and the
+// Monitor page's Collection intervals share, each with its line of help, by default what its
+// round reads, or the one given for it.
+export function IntervalFields({
+  values,
+  onChange,
+  fields,
+  help,
+}: {
+  values: Record<Interval, string>;
+  onChange: (name: Interval, value: string) => void;
+  fields: ReturnType<typeof useFieldErrors>;
+  help?: Record<Interval, string>;
+}) {
+  return INTERVALS.map(([name, label, about]) => (
+    <NumberField
+      key={name}
+      name={name}
+      label={label}
+      help={help?.[name] ?? about}
+      value={values[name]}
+      onChange={(value) => onChange(name, value)}
+      fields={fields}
+    />
+  ));
+}
+
 // A card's Save, its one primary button, named for what it saves, the words it shows among
 // them, and disabled while its save is out.
 function SaveRow({ name, status }: { name: string; status: Status }) {
@@ -264,17 +296,11 @@ function MonitoringForm({ initial }: { initial: Monitoring }) {
   return (
     <>
       <form noValidate onSubmit={save} ref={fields.form} aria-busy={status === "busy"}>
-        {INTERVALS.map(([name, label, help]) => (
-          <NumberField
-            key={name}
-            name={name}
-            label={label}
-            help={help}
-            value={values[name]}
-            onChange={(value) => change({ [name]: value })}
-            fields={fields}
-          />
-        ))}
+        <IntervalFields
+          values={values}
+          onChange={(name, value) => change({ [name]: value })}
+          fields={fields}
+        />
         <fieldset className="choices" aria-describedby={collectHelp}>
           <legend>{m.monitorCollect}</legend>
           {SCOPES.map(([name, label]) => (

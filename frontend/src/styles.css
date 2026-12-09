@@ -70,6 +70,8 @@
   --accent-fg: #ffffff;
   --accent-text: #0f6cbd;
   --accent-soft: #ebf3fc;
+  /* a meter's fill (Monitor's bars): 3:1 against its track, --bg, and text over it AA */
+  --meter-fill: #5090ca;
   /* states: each a colour for its text and marks, and a tint for its pill and message bar */
   --running: #0e700e;
   --running-soft: #f1faf1;
@@ -144,6 +146,7 @@
     --accent-fg: #ffffff;
     --accent-text: #62abf5;
     --accent-soft: #0e2a47;
+    --meter-fill: #3070aa;
     --running: #54b054;
     --running-soft: #0d260d;
     --waiting: #f2a65a;
@@ -2443,14 +2446,39 @@ fieldset.choices > legend {
   padding: 0;
   font-weight: 600;
 }
-/* The Monitor page: when each round collected, under the page's line; the host's and the
-   storage's main figures large, in tabular numerals, each on its name's baseline; under a
-   filesystem's figures, the folders it holds; what a failed round said, as it said it. */
-.cards > .monitor-collected {
-  margin: calc(-1 * var(--space-2)) 0 0;
+/* The Monitor page: beside the title, when rcman last collected, then Collection intervals and
+   Refresh; the host's and the storage's main figures large, in tabular numerals, each on its
+   name's baseline; what a failed round said, as it said it. */
+.monitor-controls {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
 }
-.cards > .monitor-collected:empty {
+.monitor-collected {
+  margin: 0 var(--space-2) 0 0;
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+}
+.monitor-collected:empty {
   display: none;
+}
+/* Collection intervals: an icon-only button, as the special keys' is, whose pop-up of the two
+   fields hangs under the row of controls at its right, so that on a phone it starts inside the
+   screen. */
+.monitor-intervals-button {
+  padding: 0 var(--space-2);
+}
+.popover.monitor-intervals-panel {
+  width: 20rem;
+  max-width: calc(100vw - 2 * var(--space-4));
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+.monitor-intervals-panel .field + .field {
+  margin-top: var(--space-3);
 }
 dl.monitor-figures {
   align-items: baseline;
@@ -2461,9 +2489,78 @@ dl.monitor-figures {
   line-height: 1.75rem;
   font-variant-numeric: tabular-nums;
 }
-.filesystem-of {
+/* A figure over a bar of how much of its maximum it is (role="meter"): a track of the page's
+   colour, no box of its own inside the card, the fill from its start under the text, and, where
+   the maximum is a limit, a tick at its end. Over the fill what is beside a figure is drawn in
+   the text's colour, which keeps its contrast there. */
+.bar {
+  position: relative;
+  isolation: isolate;
   display: block;
-  font-size: var(--text-small);
+  box-sizing: border-box;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--bg);
+  overflow: hidden;
+}
+.bar.limited {
+  border-inline-end: 3px solid var(--fg);
+}
+.bar-fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  z-index: -1;
+  /* the colour of the text drawn over it, .bar-text's, which the contrast check holds to it */
+  color: var(--fg);
+  background: var(--meter-fill);
+}
+.bar > .bar-text,
+.bar > .bar-text .muted {
+  color: var(--fg);
+}
+/* The Host card's facts in one grid, which each list shares as a subgrid, so that every bar is
+   as wide as the widest text of any of them, and no wider than the card, where its text wraps;
+   the last column takes the rest of the card, so that the Filesystems rule runs across it. */
+.monitor-host-body {
+  display: grid;
+  grid-template-columns: minmax(8rem, max-content) minmax(0, max-content) minmax(0, 1fr);
+  column-gap: var(--space-6);
+}
+.monitor-host-body > dl.monitor-figures,
+.monitor-filesystems,
+.monitor-filesystems > dl.monitor-figures {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+/* each list of facts takes the name's and the bar's columns only */
+.monitor-host-body > dl.monitor-figures,
+.monitor-filesystems > dl.monitor-figures {
+  grid-column: 1 / 3;
+}
+.monitor-filesystems > :not(dl) {
+  grid-column: 1 / -1;
+}
+.monitor-host-body dd > .bar {
+  padding-block: var(--space-1);
+}
+/* The Containers table: each figure's column as narrow as its widest text, its bars as wide; its
+   heading a button that sorts by it, drawn as the heading's words. */
+.monitor-containers th.number,
+.monitor-containers td.number {
+  width: 1%;
+}
+.monitor-containers td.number > .bar {
+  padding-block: var(--space-1);
+}
+.monitor-containers th > button.sort {
+  gap: var(--space-1);
+  margin-inline-end: calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+  font-size: inherit;
+  font-weight: inherit;
+  color: inherit;
 }
 .monitor-subhead {
   margin: var(--space-4) 0 var(--space-2);
@@ -3186,6 +3283,32 @@ td.result-failed {
   /* People: a limit not set is left out; the row's actions, More actions, at its right across
      both lines, the room for it kept */
   .card.flush table.stacked td.unset {
+    display: none;
+  }
+  /* Monitor's heading row: when rcman last collected on a line of its own, over its two buttons */
+  .monitor-collected {
+    flex: 1 0 100%;
+    margin: 0;
+    text-align: end;
+  }
+  /* Monitor's host: the bars, still of one width, take what the names leave of the card */
+  .monitor-host-body {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  /* Monitor's containers: a figure's bar is its text alone, as wide as it */
+  table.stacked.monitor-containers td.number {
+    width: auto;
+  }
+  table.stacked.monitor-containers td.number > .bar {
+    display: inline;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  table.stacked.monitor-containers td.number > .bar > .bar-text {
+    color: inherit;
+  }
+  table.stacked .bar-fill {
     display: none;
   }
   table.stacked.people > tbody > tr {
