@@ -2446,32 +2446,27 @@ fieldset.choices > legend {
   padding: 0;
   font-weight: 600;
 }
-/* The Monitor page: beside the title, when rcman last collected, then Collection intervals and
-   Refresh; the host's and the storage's main figures large, in tabular numerals, each on its
+/* The Monitor page: at the row's end, that the intervals were saved, then Intervals and Refresh,
+   the status's auto margin pushing them there even while it is empty; in the Host and Storage
+   headings, the time their round last collected, in body text, quieter, its figures in tabular
+   numerals; the host's and the storage's main figures large, in tabular numerals, each on its
    name's baseline; what a failed round said, as it said it. */
+.monitor-saved {
+  margin: 0 0 0 auto;
+}
 .monitor-controls {
   position: relative;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
+  flex: none;
   gap: var(--space-2);
-  min-width: 0;
 }
-.monitor-collected {
-  margin: 0 var(--space-2) 0 0;
-  font-size: var(--text-small);
+.monitor-at {
+  font-size: var(--text-body);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
-.monitor-collected:empty {
-  display: none;
-}
-/* Collection intervals: an icon-only button, as the special keys' is, whose pop-up of the two
-   fields hangs under the row of controls at its right, so that on a phone it starts inside the
-   screen. */
-.monitor-intervals-button {
-  padding: 0 var(--space-2);
-}
+/* Intervals' pop-up of the two fields hangs under the row of buttons at its right, no wider than
+   the screen less its margins, so that on a phone it stays inside it. */
 .popover.monitor-intervals-panel {
   width: 20rem;
   max-width: calc(100vw - 2 * var(--space-4));
@@ -3284,12 +3279,6 @@ td.result-failed {
      both lines, the room for it kept */
   .card.flush table.stacked td.unset {
     display: none;
-  }
-  /* Monitor's heading row: when rcman last collected on a line of its own, over its two buttons */
-  .monitor-collected {
-    flex: 1 0 100%;
-    margin: 0;
-    text-align: end;
   }
   /* Monitor's host: the bars, still of one width, take what the names leave of the card */
   .monitor-host-body {

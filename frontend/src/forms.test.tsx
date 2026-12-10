@@ -263,7 +263,7 @@ const PAGES: [string, Where, () => Promise<void>][] = [
   ],
   ["the service settings", "/admin/settings", async () => {}],
   [
-    "the monitor's collection intervals",
+    "the monitor's intervals",
     "/admin/monitor",
     async () => {
       await userEvent.click(await screen.findByRole("button", { name: m.monitorIntervals }));

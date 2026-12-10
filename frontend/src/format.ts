@@ -53,25 +53,16 @@ export function utcMoment(iso: string): string {
   return Number.isNaN(at.getTime()) ? iso : at.toISOString().slice(0, 19).replace("T", " ");
 }
 
-// A moment as a date and a time in the browser's own time zone, written as utcMoment writes one
-// and followed by the zone's short name, so that it is not taken for UTC; what cannot be read as
-// one is shown as it is. The zone is read at each call, so the format is made then too.
-export function localMoment(iso: string): string {
+// A moment as the time of day in the browser's own time zone, on a 24-hour clock with seconds
+// (19:00:00), with no date or zone; what cannot be read as one is shown as it is. The zone is read
+// at each call, so the format is made then too.
+export function localTime(iso: string): string {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return iso;
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat(LANGUAGE, {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23",
-      timeZoneName: "short",
-    })
-      .formatToParts(at)
-      .map((part) => [part.type, part.value]),
-  );
-  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second} ${parts.timeZoneName}`;
+  return new Intl.DateTimeFormat(LANGUAGE, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).format(at);
 }

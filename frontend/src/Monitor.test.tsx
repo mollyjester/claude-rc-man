@@ -2,7 +2,6 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 
-import { localMoment } from "./format";
 import { MONITOR_POLL_MS } from "./Monitor";
 import { m } from "./messages";
 import { ADMIN_USER, fakeApi, NOTHING_TO_ATTEND, type Reply, type Routes } from "./test/fakeApi";
@@ -158,21 +157,27 @@ const meter = (element: HTMLElement) => [
   read(element),
 ];
 
-test("the host card shows CPU, memory and each whole filesystem as bars, the Storage card rcman's own use by part, largest first, and the last collection in local time", async () => {
+test("the host card shows CPU, memory and each whole filesystem as bars, the Storage card rcman's own use by part, largest first, and each heading when its round last collected, in local time", async () => {
   vi.stubEnv("TZ", "Asia/Tokyo");
+  // A card's heading, and the time in it.
+  const heading = (part: HTMLElement) => within(part).getByRole("heading", { level: 2 });
   try {
     api();
     renderApp(PATH);
-    // the later of the two rounds' times, in the browser's zone, in the live region
-    const at = await screen.findByText("2026-10-23 19:00:00 GMT+9", { selector: "time" });
-    expect(at).toHaveAttribute("datetime", USAGE_AT);
-    expect(at.closest('[role="status"]')).not.toBeNull();
-    expect(screen.queryByText(/UTC/)).toBeNull();
+    // the regions keep their names; each heading says when its round collected, in the
+    // browser's zone: Host the usage round's, Storage the disk round's
+    const usage = heading(await card(m.monitorHost));
+    const disk = heading(await card(m.monitorStorage));
+    expect(usage).toHaveTextContent(`${m.monitorHost} ${m.monitorAt} 19:00:00`);
+    expect(usage.querySelector("time")).toHaveAttribute("datetime", USAGE_AT);
+    expect(disk).toHaveTextContent(`${m.monitorStorage} ${m.monitorAt} 18:00:00`);
+    expect(disk.querySelector("time")).toHaveAttribute("datetime", DISK_AT);
     expect(document.querySelector(".page-intro")).toBeNull();
   } finally {
     vi.unstubAllEnvs();
   }
   const host = await card(m.monitorHost);
+  const storage = await card(m.monitorStorage);
   // CPU out of every core, memory out of the total, each filesystem out of its size
   expect(meter(within(host).getByRole("meter", { name: m.monitorCpu }))).toEqual([
     "250.5",
@@ -200,7 +205,6 @@ test("the host card shows CPU, memory and each whole filesystem as bars, the Sto
   expect(within(host).getByText(m.monitorFilesystemsLine)).toBeInTheDocument();
   // rcman's own use, by part, largest first, those not known after them, and their total last;
   // a part not known reads so, and so does the total
-  const storage = await card(m.monitorStorage);
   expect(within(storage).getByText(m.monitorStorageLine)).toBeInTheDocument();
   expect([...storage.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual([
     m.monitorOtherVolumes,
@@ -346,23 +350,24 @@ test("Refresh posts, says Refreshing… and is disabled until the snapshot stops
   expect(read(fact(await card(m.monitorHost), m.monitorProcesses))).toBe("999");
 });
 
-test("the collection intervals open filled with the saved ones, each with its round's last collection, and Save sends them with the scopes as they are and closes them", async () => {
+test("Intervals opens the two intervals filled with the saved ones, with no help under them, and Save sends them with the scopes as they are and closes them", async () => {
   const fake = api(SNAPSHOT, {
     "PUT /api/monitor/settings": (call) => ({ settings: call.body }),
   });
   renderApp(PATH);
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   const button = await screen.findByRole("button", { name: m.monitorIntervals });
+  expect(button).toHaveTextContent(m.monitorIntervals);
   await user.click(button);
   const usage = await screen.findByRole("textbox", { name: m.monitorUsageInterval });
   const disk = screen.getByRole("textbox", { name: m.monitorDiskInterval });
   expect(usage).toHaveFocus();
   expect([usage, disk].map((field) => (field as HTMLInputElement).value)).toEqual(["60", "3600"]);
-  expect(usage).toHaveAccessibleDescription(m.monitorRoundCollected(localMoment(USAGE_AT)));
-  expect(disk).toHaveAccessibleDescription(m.monitorRoundCollected(localMoment(DISK_AT)));
+  expect(usage).toHaveAccessibleDescription("");
+  expect(disk).toHaveAccessibleDescription("");
   await user.clear(usage);
   await user.type(usage, "120");
-  await user.click(screen.getByRole("button", { name: m.monitorIntervalsSave }));
+  await user.click(screen.getByRole("button", { name: m.save }));
   await waitFor(() => expect(fake.made("PUT", "/api/monitor/settings")).toHaveLength(1));
   expect(fake.made("PUT", "/api/monitor/settings")[0].body).toEqual({
     ...SETTINGS,
@@ -373,5 +378,5 @@ test("the collection intervals open filled with the saved ones, each with its ro
     expect(screen.queryByRole("textbox", { name: m.monitorUsageInterval })).toBeNull(),
   );
   expect(button).toHaveFocus();
-  expect(screen.getByText(m.monitorIntervalsSaved).closest('[role="status"]')).not.toBeNull();
+  expect(screen.getByText(m.saved).closest('[role="status"]')).not.toBeNull();
 });

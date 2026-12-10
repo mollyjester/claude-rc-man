@@ -148,7 +148,7 @@ function SettingsCard({
 }
 
 // A whole number typed into a text field that asks for a number pad, its unit in its label,
-// with one line of help under it and the server's refusal of it between the two.
+// with, where it has one, a line of help under it, and the server's refusal of it between the two.
 function NumberField({
   name,
   label,
@@ -159,12 +159,14 @@ function NumberField({
 }: {
   name: string;
   label: string;
-  help: string;
+  help?: string;
   value: string;
   onChange: (value: string) => void;
   fields: ReturnType<typeof useFieldErrors>;
 }) {
-  const helpId = useId();
+  const id = useId();
+  // the line of help under the field, and what describes the field, where it has one
+  const helpId = help === undefined ? undefined : id;
   return (
     <div className="field">
       <label>
@@ -181,33 +183,35 @@ function NumberField({
         />
       </label>
       {fields.message(name)}
-      <p id={helpId} className="help muted">
-        {help}
-      </p>
+      {help !== undefined && (
+        <p id={helpId} className="help muted">
+          {help}
+        </p>
+      )}
     </div>
   );
 }
 
 // The monitor's two intervals, in seconds, as typed: the fields the Monitoring card and the
-// Monitor page's Collection intervals share, each with its line of help, by default what its
-// round reads, or the one given for it.
+// Monitor page's Intervals share, each with its line of help on what its round reads, unless
+// `help` is false.
 export function IntervalFields({
   values,
   onChange,
   fields,
-  help,
+  help = true,
 }: {
   values: Record<Interval, string>;
   onChange: (name: Interval, value: string) => void;
   fields: ReturnType<typeof useFieldErrors>;
-  help?: Record<Interval, string>;
+  help?: boolean;
 }) {
   return INTERVALS.map(([name, label, about]) => (
     <NumberField
       key={name}
       name={name}
       label={label}
-      help={help?.[name] ?? about}
+      help={help ? about : undefined}
       value={values[name]}
       onChange={(value) => onChange(name, value)}
       fields={fields}

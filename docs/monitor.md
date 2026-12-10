@@ -9,11 +9,12 @@ history and no chart: each figure is the one the last round read.
 
 ## What is shown
 
-Beside the page's title, before **Collection intervals** and **Refresh**, one line
-says when rcman last collected, the later of its two rounds, **Usage** and **Disk**,
-in your browser's time zone, whose short name follows the time; a screen reader
-announces it when a round collects again. Under the title, a round whose last run
-failed says so, with what it failed with, and the figures stay those it last read.
+Beside the page's title are **Intervals** and **Refresh**; on a phone the title is
+not shown, and the two buttons sit under the top bar. rcman collects in two rounds,
+**Usage** and **Disk**: the **Host** heading says when the **Usage** round last
+collected, and the **Storage** heading when the **Disk** round did, each as a time of
+day in your browser's time zone. A heading with no time is one whose round has not
+collected yet. Under the title, a round whose last run failed says so, with what it failed with, and the figures stay those it last read.
 When the page cannot reach rcman, it says so too, and keeps showing what it read
 before.
 
@@ -129,12 +130,11 @@ How often each round runs, and which of **Host**, **People**, **Containers** and
 **Storage** are collected, are set on the **Service settings** page (see
 [Monitoring](service-settings.md#monitoring)); the two intervals are also set here.
 
-**Collection intervals**, the clock beside **Refresh**, opens the two intervals in
-seconds, filled with those saved, each with when its round last collected, in your
-browser's time zone. **Save** there saves them as the Monitoring card on **Service
-settings** does, the scopes left as they are, closes them, and the line beside the
-title says they were saved; **Cancel** closes them unsaved. The page itself reads
-the figures again every few seconds whatever the intervals are.
+**Intervals**, beside **Refresh**, opens the two intervals in seconds, filled with
+those saved. **Save** there saves them as the Monitoring card on **Service
+settings** does, the scopes left as they are, and closes them; **Saved.** then shows
+beside the buttons until **Intervals** is opened again. **Cancel** closes them unsaved.
+The page itself reads the figures again every few seconds whatever the intervals are.
 
 ## What it does not cover
 

@@ -634,7 +634,7 @@ const STATES: Record<string, State> = {
       await page.locator('.page-head button[aria-disabled="false"]').waitFor();
     },
   },
-  // Collection intervals open, beside Refresh
+  // Intervals open, beside Refresh
   intervals: {
     pages: ["/admin/monitor"],
     window: true,

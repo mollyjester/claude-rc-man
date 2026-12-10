@@ -23,7 +23,7 @@ round whose new interval has passed already runs at once. Switching a scope off 
 does not move a round. With every scope off, nothing is collected. The defaults, and the
 shortest and longest interval each round takes, are in `backend/rcman/monitor.py`.
 Saving them is recorded in the [audit trail](audit.md) as `monitor.settings`. The two
-intervals can also be set on the Monitor page itself, under **Collection intervals** (see
+intervals can also be set on the Monitor page itself, under **Intervals** (see
 [Its settings](monitor.md#its-settings)); a save there is the same save, with the scopes as
 they are.
 

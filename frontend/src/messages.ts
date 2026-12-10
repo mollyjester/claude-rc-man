@@ -845,17 +845,11 @@ export const m = {
   // The two rounds, by name, in the guide.
   monitorUsage: "Usage",
   monitorDisk: "Disk",
-  // The live region beside the title's buttons: the words before the time the later round
-  // collected, in the browser's time zone, or that neither has yet.
-  monitorLastCollected: "Collected",
-  monitorNotCollectedYet: "Not collected yet",
-  // The icon-only button beside Refresh that opens the two intervals, its pop-up's Save, and,
-  // under each interval, when that round last collected, in the browser's time zone.
-  monitorIntervals: "Collection intervals",
-  monitorIntervalsSave: "Save collection intervals",
-  monitorIntervalsSaved: "Collection intervals saved.",
-  monitorRoundCollected: (at: string | null) =>
-    at === null ? "Not collected yet." : `Last collected ${at}.`,
+  // The button beside Refresh that opens the two intervals.
+  monitorIntervals: "Intervals",
+  // In the Host and Storage headings, before the time of day their round last collected, in the
+  // browser's time zone.
+  monitorAt: "at",
   monitorUsageFailed: "The last usage round failed. The figures shown are the last ones read.",
   monitorDiskFailed: "The last disk round failed. The disk figures shown are the last ones read.",
   monitorHost: "Host",

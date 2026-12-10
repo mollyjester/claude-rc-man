@@ -5,7 +5,6 @@ import {
   useCallback,
   useEffect,
   useId,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -13,7 +12,7 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { ADMIN } from "./AdminPages";
 import { type ApiError, api } from "./api";
-import { formatBytes, formatCount, formatPercent, localMoment } from "./format";
+import { formatBytes, formatCount, formatPercent, localTime } from "./format";
 import { ClockIcon, DownIcon, MonitorIcon, RefreshIcon, UpIcon } from "./Icons";
 import { MessageBar } from "./MessageBar";
 import { m } from "./messages";
@@ -90,26 +89,19 @@ const PERCENT_PER_CORE = 100;
 // nothing itself, so a read costs rcman little.
 export const MONITOR_POLL_MS = 5000;
 
-// The later of two collection times, null where neither round has collected; a time that is not
-// one is taken as it is only where there is no other.
-function later(a: string | null, b: string | null): string | null {
-  if (a === null || b === null) return a ?? b;
-  return new Date(b).getTime() > new Date(a).getTime() ? b : a;
-}
-
 // The Monitor page, for administrators: what the host, rcman's own storage, each person and each
-// workspace container use now, as rcman last collected it, read again every MONITOR_POLL_MS;
-// when it last collected, in the browser's time zone; the two intervals of collection, from the
-// monitor's settings, which Collection intervals changes; and Refresh, which asks rcman to collect
-// every reading again at once.
+// workspace container use now, as rcman last collected it, read again every MONITOR_POLL_MS, the
+// Host and Storage headings saying when their rounds last collected, in the browser's time zone;
+// the two intervals of collection, from the monitor's settings, which Intervals changes; and
+// Refresh, which asks rcman to collect every reading again at once.
 export function Monitor() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   // Why the last read of the figures failed; the figures read before stay shown.
   const [readError, setReadError] = useState<ApiError | null>(null);
-  // The settings as saved, which Collection intervals shows and saves with the scopes unchanged.
+  // The settings as saved, which Intervals shows and saves with the scopes unchanged.
   const [saved, setSaved] = useState<Monitoring | null>(null);
   const [settingsError, setSettingsError] = useState<ApiError | null>(null);
-  // Whether Collection intervals saved, which the header's status region says until it opens again.
+  // Whether Intervals saved, which the header's status region says until it opens again.
   const [intervalsSaved, setIntervalsSaved] = useState(false);
   const forgetSaved = useCallback(() => setIntervalsSaved(false), []);
   // The last read asked for, settled either way, which the next waits for: reads never overlap.
@@ -181,37 +173,19 @@ export function Monitor() {
     }
   }
 
-  // The live region's words change only when the later collection time does: a read that finds
-  // the same times leaves it as it is.
-  const usageAt = snapshot?.usage.collected_at ?? null;
-  const diskAt = snapshot?.disk.collected_at ?? null;
-  const latest = snapshot === null ? undefined : later(usageAt, diskAt);
-  const collected = useMemo(() => {
-    if (latest === undefined) return null;
-    if (latest === null) return m.monitorNotCollectedYet;
-    return (
-      <>
-        {m.monitorLastCollected} <time dateTime={latest}>{localMoment(latest)}</time>
-      </>
-    );
-  }, [latest]);
-
   return (
     <section className="cards">
       <div className="page-head">
         <h1>{m.monitorTitle}</h1>
+        {/* that the intervals were saved, as a Settings page part says it, just before the
+            buttons, which it pushes to the row's end even while empty */}
+        <p role="status" className="monitor-saved muted">
+          {intervalsSaved ? m.saved : ""}
+        </p>
         <div className="monitor-controls">
-          {/* the live region of the collection: when rcman last collected, and that the
-              intervals were saved */}
-          <p role="status" className="monitor-collected muted">
-            {intervalsSaved && <span>{m.monitorIntervalsSaved} </span>}
-            {collected}
-          </p>
           {saved && (
             <CollectionIntervals
               saved={saved}
-              usageAt={usageAt}
-              diskAt={diskAt}
               onSaved={(settings) => {
                 setSaved(settings);
                 setIntervalsSaved(true);
@@ -244,8 +218,8 @@ export function Monitor() {
       {snapshot === null && !readError && <p>{m.loading}</p>}
       {snapshot && (
         <>
-          <HostCard host={snapshot.host} />
-          <StorageCard storage={snapshot.storage} />
+          <HostCard host={snapshot.host} at={snapshot.usage.collected_at} />
+          <StorageCard storage={snapshot.storage} at={snapshot.disk.collected_at} />
           <PeopleCard people={snapshot.people} />
           <ContainersCard containers={snapshot.containers} host={snapshot.host} />
         </>
@@ -254,20 +228,16 @@ export function Monitor() {
   );
 }
 
-// Collection intervals: an icon-only button beside Refresh that opens a pop-up of the two
-// intervals, each with when its round last collected, saved with the scopes as they are. A save
-// closes it, focus back on its button, unless it was left closed meanwhile, and the page says it
-// was saved (onSaved); opening it again takes that away (onOpen).
+// Intervals: a button beside Refresh, drawn as it is, that opens a pop-up of the two intervals,
+// saved with the scopes as they are. A save closes it, focus back on its button, unless it was
+// left closed meanwhile, and the page says it was saved (onSaved); opening it again takes that
+// away (onOpen).
 function CollectionIntervals({
   saved,
-  usageAt,
-  diskAt,
   onSaved,
   onOpen,
 }: {
   saved: Monitoring;
-  usageAt: string | null;
-  diskAt: string | null;
   onSaved: (settings: Monitoring) => void;
   onOpen: () => void;
 }) {
@@ -281,24 +251,13 @@ function CollectionIntervals({
   };
   return (
     <div ref={popup.rootRef}>
-      <button
-        type="button"
-        className="subtle monitor-intervals-button"
-        aria-label={m.monitorIntervals}
-        title={m.monitorIntervals}
-        {...popup.buttonProps}
-      >
+      <button type="button" {...popup.buttonProps}>
         <ClockIcon />
+        {m.monitorIntervals}
       </button>
       {popup.open && (
         <div className="popover monitor-intervals-panel" {...popup.panelProps}>
-          <IntervalsForm
-            saved={saved}
-            usageAt={usageAt}
-            diskAt={diskAt}
-            onSaved={done}
-            onCancel={() => popup.close(true)}
-          />
+          <IntervalsForm saved={saved} onSaved={done} onCancel={() => popup.close(true)} />
         </div>
       )}
     </div>
@@ -311,18 +270,15 @@ const typed = (settings: Monitoring): Record<Interval, string> => ({
   disk_interval_seconds: String(settings.disk_interval_seconds),
 });
 
-// The pop-up's form: opened, focus goes to its first field; Save, its one primary button, is
-// disabled while its save is out, and a refusal is shown under the field it is about.
+// The pop-up's form: the two fields with no help under them; opened, focus goes to the first;
+// Save, its one primary button, is disabled while its save is out, and a refusal is shown under
+// the field it is about.
 function IntervalsForm({
   saved,
-  usageAt,
-  diskAt,
   onSaved,
   onCancel,
 }: {
   saved: Monitoring;
-  usageAt: string | null;
-  diskAt: string | null;
   onSaved: (settings: Monitoring) => void;
   onCancel: () => void;
 }) {
@@ -330,7 +286,6 @@ function IntervalsForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
   const fields = useFieldErrors(error);
-  const when = (at: string | null) => m.monitorRoundCollected(at === null ? null : localMoment(at));
 
   useEffect(() => {
     fields.form.current?.querySelector("input")?.focus();
@@ -361,15 +316,10 @@ function IntervalsForm({
           values={values}
           onChange={(name, value) => setValues((current) => ({ ...current, [name]: value }))}
           fields={fields}
-          help={{ usage_interval_seconds: when(usageAt), disk_interval_seconds: when(diskAt) }}
+          help={false}
         />
         <div className="actions">
-          <button
-            type="submit"
-            className="primary"
-            disabled={busy}
-            aria-label={m.monitorIntervalsSave}
-          >
+          <button type="submit" className="primary" disabled={busy}>
             {m.save}
           </button>
           <button type="button" onClick={onCancel}>
@@ -507,9 +457,28 @@ function HostFacts({ facts }: { facts: HostFact[] }) {
   );
 }
 
+// A card's heading: its name, which alone names the card (`id`), then, quieter, the time of day
+// its round last collected (`at`), in the browser's time zone; the bare name before it has.
+function CardHeading({ id, name, at }: { id: string; name: string; at: string | null }) {
+  return (
+    <h2 className="card-title">
+      <span id={id}>{name}</span>
+      {at !== null && (
+        <>
+          {" "}
+          <span className="monitor-at muted">
+            {m.monitorAt} <time dateTime={at}>{localTime(at)}</time>
+          </span>
+        </>
+      )}
+    </h2>
+  );
+}
+
 // The host: CPU out of every core, memory out of the total and each filesystem out of its size
-// as bars, all as wide as the widest of their texts (src/styles.css), and the processes plain.
-function HostCard({ host }: { host: Host | null }) {
+// as bars, all as wide as the widest of their texts (src/styles.css), and the processes plain;
+// its heading says when the usage round last collected (`at`).
+function HostCard({ host, at }: { host: Host | null; at: string | null }) {
   const heading = useId();
   const filesystems = useId();
   const facts: HostFact[] =
@@ -557,9 +526,7 @@ function HostCard({ host }: { host: Host | null }) {
   }));
   return (
     <section aria-labelledby={heading} className="card monitor-host">
-      <h2 id={heading} className="card-title">
-        {m.monitorHost}
-      </h2>
+      <CardHeading id={heading} name={m.monitorHost} at={at} />
       {host === null ? (
         <Off scope={m.monitorHost} />
       ) : (
@@ -584,8 +551,9 @@ function HostCard({ host }: { host: Host | null }) {
 // rcman's own use of the disk: each part, largest first, those not read after them, and their
 // total, each large in tabular numerals, the total set apart by a rule; a part not read is Not
 // known, and so is the total then. Each name and its figure are a group of their own (a div, as
-// a list of facts may have), the total's the row the rule is drawn on.
-function StorageCard({ storage }: { storage: Storage | null }) {
+// a list of facts may have), the total's the row the rule is drawn on. Its heading says when the
+// disk round last collected (`at`).
+function StorageCard({ storage, at }: { storage: Storage | null; at: string | null }) {
   const heading = useId();
   const parts: [string, number | null][] =
     storage === null
@@ -604,9 +572,7 @@ function StorageCard({ storage }: { storage: Storage | null }) {
         ];
   return (
     <section aria-labelledby={heading} className="card monitor-storage">
-      <h2 id={heading} className="card-title">
-        {m.monitorStorage}
-      </h2>
+      <CardHeading id={heading} name={m.monitorStorage} at={at} />
       {storage === null ? (
         <Off scope={m.monitorStorage} />
       ) : (
