@@ -11,7 +11,7 @@ from rcman import db, people
 from rcman import runtime as rt
 
 from devtools import fake_claude as fake
-from tests.conftest import ALICE, BOB, as_user, changing, made_workspace
+from tests.conftest import ALICE, BOB, as_user, changing, made_workspace, pausable
 from tests.hang_guard import HANG_GUARD
 
 URL_START = fake.LOGIN_URL_PREFIX
@@ -166,15 +166,22 @@ def sign_out(client, keep: bool):
     return client.post("/api/claude/logout", json={"keep_sessions": keep}, headers=changing(ALICE))
 
 
-def test_signing_out_without_keeping_sessions_stops_the_running_servers_first(client, app):
+def test_signing_out_without_keeping_sessions_stops_the_running_servers_first(
+    client, app, monkeypatch
+):
+    """A paused workspace's server among them: the workspace is resumed first."""
     work = made_workspace(client, ALICE)
     connect(client)
     trusted(app, work)
     start(client, work)
     assert running(client, work)
+    pausable(app.state.workspaces.runtime, monkeypatch)
+    paused = client.post(f"/api/workspaces/{work['id']}/pause", headers=changing(ALICE))
+    assert paused.json()["workspace"]["state"] == "paused"
     assert sign_out(client, False).json()["connection"] == "not_connected"
     assert not running(client, work)
     assert account_file(app, ALICE).read_bytes() == b""
+    assert app.state.workspaces.get(work["id"]).state == "ready"
 
 
 def test_signing_out_keeping_sessions_waits_for_the_last_running_server(client, app):

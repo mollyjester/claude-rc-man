@@ -85,8 +85,13 @@ CREATING, READY, FAILED, DELETING = "creating", "ready", "failed", "deleting"
 # stays so, whatever starts rcman again, until its person starts it (``Workspaces.start``); its
 # volume, its image and its row are kept. The page calls it Stopped.
 HALTED = "halted"
+# A workspace paused (``Workspaces.pause``): every process in its container is frozen where it
+# is, its server among them, which is neither stopped nor read, until it is resumed
+# (``Workspaces.resume``). A restart of rcman leaves it paused; a restart of the machine leaves
+# its container stopped, and the workspace with it. The page calls it Paused.
+PAUSED = "paused"
 # The verbs of ``Workspaces._power_refusal``.
-STOP, START = "stop", "start"
+STOP, START, PAUSE, RESUME = "stop", "start", "pause", "resume"
 # The phases of a rebuild (``Workspaces.rebuild``), kept in the row so that a restart of rcman
 # knows what it cut short: the new image is being made ready while the old container runs; the
 # old container is being replaced by the new one; the new plan is stored and the built image's
@@ -447,6 +452,9 @@ class Workspaces:
         # The workspaces being stopped (``stop``), from its admission until it is done; under
         # _lock. Nothing new enters them meanwhile: no server, terminal, forward or git work.
         self._stopping: set[int] = set()
+        # The workspaces being paused (``pause``), from its admission until it is done; under
+        # _lock. Nothing new enters them meanwhile, as for ``_stopping``.
+        self._pausing: set[int] = set()
         # The thread starting each workspace, until it is done: a Start's (``start``), or a
         # restore's or a stopped workspace's Rebuild's bringing its container back
         # (``_mark_starting``); under _changed.
@@ -483,6 +491,10 @@ class Workspaces:
         # terminal, forward.py its forwarded ports and transfers.py its downloads and uploads,
         # while the container still runs.
         self.on_stopping: Callable[[Workspace], None] = lambda workspace: None
+        # Called with a workspace whose container a Pause is about to pause: terminals.py ends its
+        # terminal, forward.py its forwarded ports and transfers.py its downloads and uploads,
+        # while the container still runs.
+        self.on_pausing: Callable[[Workspace], None] = lambda workspace: None
         # Called with a workspace whose container kept running while rcman was not: terminals.py
         # ends what the terminals of an earlier rcman left in it.
         self.on_kept_running: Callable[[Workspace], None] = lambda workspace: None
@@ -580,10 +592,10 @@ class Workspaces:
         return found
 
     def any_powering(self) -> bool:
-        """Whether a workspace is being stopped or started, which an upgrade of rcman would cut
-        short: asked of this process, the only one that stops or starts one."""
+        """Whether a workspace is being stopped, started or paused, which an upgrade of rcman
+        would cut short: asked of this process, the only one that stops, starts or pauses one."""
         with self._lock:
-            stopping = bool(self._stopping)
+            stopping = bool(self._stopping or self._pausing)
         with self._changed:
             return stopping or bool(self._bringing_up)
 
@@ -591,6 +603,11 @@ class Workspaces:
         """Whether a Stop of the workspace is under way."""
         with self._lock:
             return workspace_id in self._stopping
+
+    def pausing(self, workspace_id: int) -> bool:
+        """Whether a Pause of the workspace is under way."""
+        with self._lock:
+            return workspace_id in self._pausing
 
     def starting(self, workspace_id: int) -> bool:
         """Whether the workspace is being started: a Start of it, or a restore or a stopped
@@ -623,17 +640,30 @@ class Workspaces:
         found = self.get(workspace_id)
         return found is not None and found.state == HALTED
 
+    def paused_or_pausing(self, workspace_id: int) -> bool:
+        """Whether the workspace is paused, or being paused: what a terminal or a forwarded
+        port closed for it says (``workspace_paused``)."""
+        if self.pausing(workspace_id):
+            return True
+        found = self.get(workspace_id)
+        return found is not None and found.state == PAUSED
+
     def ready(self, person: int, workspace_id: int) -> Workspace:
-        """The person's workspace, which must be ready: not being stopped or started
-        (``workspace_stopping``, ``workspace_starting``), not stopped (``workspace_stopped``),
-        and not have its container replaced by a rebuild just now (``workspace_rebuilding``)."""
+        """The person's workspace, which must be ready: not being stopped, started or paused
+        (``workspace_stopping``, ``workspace_starting``, ``workspace_pausing``), not stopped or
+        paused (``workspace_stopped``, ``workspace_paused``), and not have its container replaced
+        by a rebuild just now (``workspace_rebuilding``)."""
         found = self.owned(person, workspace_id)
         if self.stopping(found.id):
             raise Problem("workspace_stopping")
         if self.starting(found.id):
             raise Problem("workspace_starting")
+        if self.pausing(found.id):
+            raise Problem("workspace_pausing")
         if found.state == HALTED:
             raise Problem("workspace_stopped")
+        if found.state == PAUSED:
+            raise Problem("workspace_paused")
         if found.state != READY:
             raise Problem("workspace_not_ready")
         if found.rebuild_state == REBUILD_SWITCHING:
@@ -1459,8 +1489,9 @@ class Workspaces:
         ``rebuildable`` share. A ready workspace cloned from a repository, with its container,
         may be; so may a failed one whose failure is RECOVERABLE and whose volume is there, and a
         stopped one cloned from a repository whose volume is there, which is started first. None
-        may while rcman is upgraded, before its restore is done, or while anything else works
-        on the workspace, a Stop or a Start among it. What the row says is looked at first, and
+        may while rcman is upgraded, before its restore is done, while it is paused, or while
+        anything else works on the workspace, a Stop, a Start or a Pause among it. What the row
+        says is looked at first, and
         the runtime is asked only about a workspace that passes it: ``containers`` are the names
         of the containers there are, where the caller asked the runtime for them all at once;
         ``asked`` says that the runtime's part was found good already, and is not asked again;
@@ -1492,6 +1523,10 @@ class Workspaces:
             return "workspace_stopping"
         if self.starting(workspace.id):
             return "workspace_starting"
+        if self.pausing(workspace.id):
+            return "workspace_pausing"
+        if workspace.state == PAUSED:
+            return "workspace_paused"
         with self._lock:
             working = workspace.id in self._working
         if workspace.rebuild_state is not None or working or self._being_made(workspace.id):
@@ -2116,10 +2151,12 @@ class Workspaces:
         """Whether the devcontainer.json in the person's workspace, or the Dockerfile it builds
         from, is not what the workspace was made or last rebuilt from: read through its channel,
         as making it reads them. None where that is not known: a workspace that is not ready,
-        is being rebuilt or worked on, has no container, or has no digest recorded, none of
-        which is asked anything; and a file that cannot be read, or that rcman refuses."""
+        is being rebuilt, paused or worked on, has no container, or has no digest recorded, none
+        of which is asked anything; and a file that cannot be read, or that rcman refuses."""
         found = self.owned(person, workspace_id)
         if found.state != READY or found.rebuild_state is not None or not found.source:
+            return None
+        if self.pausing(found.id):  # a read begun now would freeze with the container
             return None
         if not found.devcontainer_digest or self._being_made(found.id):
             return None
@@ -2210,6 +2247,10 @@ class Workspaces:
                 )
 
     def _remove(self, workspace: Workspace) -> None:
+        """Remove the workspace: a paused one is resumed first, if it can be, so that what is
+        ended in it through its channel is reached; its removal by force works on one that is
+        not."""
+        self._unpaused(workspace.container)
         try:
             self.on_removing(workspace)
         except Exception:  # noqa: BLE001 - the container's removal ends whatever is left
@@ -2271,11 +2312,12 @@ class Workspaces:
         self, own: list[_Made], external: set[int], powered: set[int] = frozenset()
     ) -> None:
         """Wait, for up to MADE_WITHIN_SECONDS in all, while the workspaces of a person being
-        deleted are still being made, or stopped or started (``powered``, their ids: a Start, or
-        a restore or a Rebuild bringing a container back, among it): their deletion is finished
-        by what makes them, once the step it is on ends, and a Stop or a Start of one deleted
-        meanwhile ends having found it gone. ``own``, this process's threads, and the Stops and
-        the threads starting one are waited for on ``_changed`` until each has ended,
+        deleted are still being made, or stopped, paused or started (``powered``, their ids: a
+        Start, or a restore or a Rebuild bringing a container back, among it): their deletion is
+        finished by what makes them, once the step it is on ends, and a Stop, a Pause or a Start
+        of one deleted meanwhile ends having found it gone. ``own``, this process's threads, and
+        the Stops, the Pauses and the threads starting one are waited for on ``_changed`` until
+        each has ended,
         whatever its row says: one whose removal failed is not waited for again,
         and rcman's next start finishes it. ``external``, rows no thread of this process makes -
         the service's threads when this is rcman-admin, or a restore not done yet - are looked at
@@ -2303,10 +2345,10 @@ class Workspaces:
                 return
 
     def _powering_any(self, ids: set[int]) -> bool:
-        """Whether any of the workspaces ``ids`` is being stopped or started (a Start, or a
-        restore or a Rebuild bringing its container back); asked under ``_changed``."""
+        """Whether any of the workspaces ``ids`` is being stopped, paused or started (a Start,
+        or a restore or a Rebuild bringing its container back); asked under ``_changed``."""
         with self._lock:
-            stopping = bool(ids & self._stopping)
+            stopping = bool(ids & (self._stopping | self._pausing))
         return stopping or bool(ids & set(self._bringing_up))
 
     def _person_deleting(self, person_id: int) -> None:
@@ -2332,19 +2374,28 @@ class Workspaces:
     def _power_refusal(
         self, workspace: Workspace, verb: str, upgrading: bool | None = None
     ) -> str | None:
-        """Why the workspace may not be stopped (STOP) or started (START) now, as the code of the
-        problem a request for it is answered with, or None where it may: the one test the routes
-        and the listing's ``stoppable`` and ``startable`` share, from the row and this process
-        alone. For a Start, ``workspace_failed`` stands for the instructions for Claude missing
-        from the tools, which ``start`` gives as its title. ``upgrading``, whether an upgrade is
-        under way, where the caller asked it already."""
+        """Why the workspace may not be stopped (STOP), started (START), paused (PAUSE) or
+        resumed (RESUME) now, as the code of the problem a request for it is answered with, or
+        None where it may: the one test the routes and the listing's ``stoppable``,
+        ``startable``, ``pausable`` and ``resumable`` share, from the row and this process alone.
+        For a Start, ``workspace_failed`` stands for the instructions for Claude missing from the
+        tools, which ``start`` gives as its title. A paused workspace may be stopped, which
+        resumes it first, but not while rcman is upgraded (``rcman_upgrading``); it may be
+        resumed even then: an unpause is one step that either happened or did not, and whatever
+        the upgrade's restart finds, the restore follows (a paused row whose container runs is
+        ready again, one whose container is still paused stays paused), so nothing is cut short.
+        ``upgrading``, whether an upgrade is under way, where the caller asked it already."""
+        if verb == RESUME:
+            return self._resume_refusal(workspace)
         if self.upgrading() if upgrading is None else upgrading:
             return "rcman_upgrading"
         if not self.restored.is_set():
             return "rcman_starting"
         if verb == START and self.runtime.instructions_ready() is not None:
             return "workspace_failed"
-        if workspace.state not in (READY, HALTED):
+        if verb == PAUSE and not self.runtime.pausable:
+            return "workspace_not_pausable"
+        if workspace.state not in (READY, HALTED, PAUSED):
             return "workspace_not_ready"
         # Before the work below: a Start's own thread makes a lost container again under
         # ``_working_on``.
@@ -2352,12 +2403,30 @@ class Workspaces:
             return "workspace_stopping"
         if self.starting(workspace.id):
             return "workspace_starting"
+        if self.pausing(workspace.id):
+            return "workspace_pausing"
         if workspace.rebuild_state is not None or self._busy(workspace.id):
             return "workspace_rebuilding"
-        if verb == STOP and workspace.state == HALTED:
+        if verb in (STOP, PAUSE) and workspace.state == HALTED:
             return "workspace_stopped"
+        if verb in (START, PAUSE) and workspace.state == PAUSED:
+            return "workspace_paused"
         if verb == START and workspace.state == READY:
             return "workspace_not_stopped"
+        return None
+
+    def _resume_refusal(self, workspace: Workspace) -> str | None:
+        """``_power_refusal`` of a Resume: only a paused workspace, not while rcman brings the
+        workspaces back, nor while a Stop of it, which resumes it itself, or its Pause is under
+        way."""
+        if not self.restored.is_set():
+            return "rcman_starting"
+        if self.stopping(workspace.id):
+            return "workspace_stopping"
+        if self.pausing(workspace.id):
+            return "workspace_pausing"
+        if workspace.state != PAUSED:
+            return "workspace_not_paused"
         return None
 
     def _refuse_power(self, workspace: Workspace, verb: str) -> None:
@@ -2378,11 +2447,14 @@ class Workspaces:
         (``on_stopping``, ``sweep_forwards``); and, where its container runs, its Docker daemons
         are ended, each stopping its containers (``_stop_daemons``), and its container is
         stopped. Each of these that
-        fails is logged, and the rest go on. The row is written stopped, its server's version no
-        longer recorded, only once its container is known not to run; a container that still
-        runs, or whose state cannot be told, leaves it ready, with its version, and is
-        ``workspace_stop_failed``; one deleted meanwhile is ``workspace_not_found``. The
-        workspace as it is then."""
+        fails is logged, and the rest go on. A paused workspace's container, which neither its
+        server's Stop nor the runtime's stop would reach, is resumed first, and the row written
+        ready; one that cannot be resumed is stopped no further, leaves the workspace paused, and
+        is ``workspace_resume_failed``. The row is
+        written stopped, its server's version no longer recorded, only once its container is
+        known not to run; a container that still runs, is paused, or whose state cannot be told,
+        leaves it as it was, with its version, and is ``workspace_stop_failed``; one deleted
+        meanwhile is ``workspace_not_found``. The workspace as it is then."""
         self._refuse_power(workspace, STOP)
         with self._images_lock, self.lock(workspace.id):
             now = self.get(workspace.id)
@@ -2392,22 +2464,19 @@ class Workspaces:
             with self._lock:
                 self._stopping.add(now.id)
         failed = gone = False
+        resumed = True
         try:
             with self.lock(now.id):
-                self._stop_server_of(now)
-            for step in (self.on_stopping, self.sweep_forwards):
-                try:
-                    step(now)
-                except Exception:  # noqa: BLE001 - stopping the container ends what is left
-                    log.exception("workspace %s: a step of its stop failed", now.id)
-            self.close_channel(now.container)
-            try:
-                name = now.container
-                if self.runtime.exists(name) and self.runtime.running(name):
-                    self._stop_daemons(now.id, name)
-                    self.runtime.stop(name)
-            except (RuntimeFailed, RuntimeUnavailable) as error:
-                log.warning("the container of workspace %s did not stop: %s", now.id, error)
+                # A ready one is not asked whether it is paused: a runtime that cannot say so
+                # just now keeps no Stop of it from going ahead.
+                resumed = self._unpaused(now.container) if now.state == PAUSED else True
+                found = self.get(now.id)
+                if resumed and found is not None and found.state == PAUSED:
+                    self._set(now.id, state=READY)
+                if resumed:
+                    self._stop_server_of(now)
+            if resumed:
+                self._stop_container_of(now)
             with self.lock(now.id):
                 found = self.get(now.id)
                 if found is None or found.state == DELETING:
@@ -2423,7 +2492,8 @@ class Workspaces:
                 self._changed.notify_all()  # a person's deletion, and close, may wait for it
             self._stopped(now.person)  # every lock let go, whatever ended the Stop
         if failed:
-            raise Problem("workspace_stop_failed")
+            # One that could not be resumed is still paused, and nothing of it was stopped.
+            raise Problem("workspace_stop_failed" if resumed else "workspace_resume_failed")
         stopped = self.get(now.id)
         if gone or stopped is None:
             raise Problem("workspace_not_found")  # deleted meanwhile
@@ -2446,14 +2516,142 @@ class Workspaces:
         except Exception as error:  # noqa: BLE001 - see above
             log.warning("the server of workspace %s was not stopped: %s", workspace.id, error)
 
-    def _known_down(self, name: str) -> bool:
-        """Whether the runtime says the container is not there or does not run; one whose state
-        cannot be told is not known to be down."""
+    def _stop_container_of(self, workspace: Workspace) -> None:
+        """A Stop's steps once its server is stopped, without the workspace's lock: its
+        terminal, forwarded ports, downloads and uploads ended and its channel closed, then,
+        where its container runs, its Docker daemons ended and the container stopped. Each that
+        fails is logged, and the rest go on."""
+        for step in (self.on_stopping, self.sweep_forwards):
+            try:
+                step(workspace)
+            except Exception:  # noqa: BLE001 - stopping the container ends what is left
+                log.exception("workspace %s: a step of its stop failed", workspace.id)
+        self.close_channel(workspace.container)
         try:
-            return not self.runtime.exists(name) or not self.runtime.running(name)
+            name = workspace.container
+            if self.runtime.exists(name) and self.runtime.running(name):
+                self._stop_daemons(workspace.id, name)
+                self.runtime.stop(name)
+        except (RuntimeFailed, RuntimeUnavailable) as error:
+            log.warning("the container of workspace %s did not stop: %s", workspace.id, error)
+
+    def _known_down(self, name: str) -> bool:
+        """Whether the runtime says the container is not there, or neither runs nor is paused:
+        a paused container is frozen, never down. One whose state cannot be told is not known
+        to be down."""
+        try:
+            if not self.runtime.exists(name):
+                return True
+            return not self.runtime.running(name) and not self.runtime.paused(name)
         except (RuntimeFailed, RuntimeUnavailable) as error:
             log.warning("whether %s runs could not be told: %s", name, error)
             return False
+
+    def _unpaused(self, name: str) -> bool:
+        """Resume the container if it is paused: whether it is now not paused, as one that is
+        not there is not. A failure, or a state that cannot be told, is logged, and False."""
+        try:
+            if not self.runtime.exists(name) or not self.runtime.paused(name):
+                return True
+            self.runtime.unpause(name)
+            return not self.runtime.paused(name)
+        except (RuntimeFailed, RuntimeUnavailable) as error:
+            log.warning("%s could not be resumed: %s", name, error)
+            return False
+
+    # --- pausing and resuming a workspace -------------------------------------------------
+
+    def pause(self, workspace: Workspace) -> Workspace:
+        """Pause the workspace's container: every process in it frozen where it is, its server
+        among them, which is neither stopped nor read meanwhile, with whether it should run, its
+        Claude Code version and its sessions kept, and what was in its memory too. Refused as
+        ``_power_refusal`` says, looked at again under the images' lock, which the admission of
+        an upgrade holds, and then the workspace's; from then until it is done the workspace is
+        being paused (``_pausing``), which refuses what would enter it. Then, without its lock:
+        its terminal, forwarded ports, downloads and uploads are ended (``on_pausing``,
+        ``sweep_forwards``) and its channel closed. Under its lock: its row is read again, and
+        one deleted meanwhile is ``workspace_not_found``, nothing paused; its channel is closed
+        again, as a request that found the workspace ready before may have opened one, which
+        would freeze with the container until its own timeout; and its container is paused. The
+        row is written paused only once the runtime says the container is; one that is not, or
+        whose state cannot be told, leaves it ready, and is ``workspace_pause_failed``. The
+        workspace as it is then."""
+        self._refuse_power(workspace, PAUSE)
+        with self._images_lock, self.lock(workspace.id):
+            now = self.get(workspace.id)
+            if now is None:
+                raise Problem("workspace_not_found")
+            self._refuse_power(now, PAUSE)
+            with self._lock:
+                self._pausing.add(now.id)
+        failed = gone = False
+        try:
+            for step in (self.on_pausing, self.sweep_forwards):
+                try:
+                    step(now)
+                except Exception:  # noqa: BLE001 - what is left is frozen with the container
+                    log.exception("workspace %s: a step of its pause failed", now.id)
+            self.close_channel(now.container)
+            with self.lock(now.id):
+                found = self.get(now.id)
+                if found is None or found.state == DELETING:
+                    gone = True
+                else:
+                    self.close_channel(found.container)
+                    try:
+                        self.runtime.pause(found.container)
+                    except (RuntimeFailed, RuntimeUnavailable) as error:
+                        log.warning("workspace %s was not paused: %s", found.id, error)
+                    if self._known_paused(found.container):
+                        self._set(found.id, state=PAUSED)
+                    else:
+                        failed = True
+        finally:
+            with self._lock:
+                self._pausing.discard(now.id)
+            with self._changed:
+                self._changed.notify_all()  # a person's deletion, and close, may wait for it
+        if failed:
+            raise Problem("workspace_pause_failed")
+        paused = self.get(now.id)
+        if gone or paused is None:
+            raise Problem("workspace_not_found")  # deleted meanwhile
+        return paused
+
+    def _known_paused(self, name: str) -> bool:
+        """Whether the runtime says the container is paused; one whose state cannot be told is
+        not known to be."""
+        try:
+            return self.runtime.paused(name)
+        except (RuntimeFailed, RuntimeUnavailable) as error:
+            log.warning("whether %s is paused could not be told: %s", name, error)
+            return False
+
+    def resume(self, workspace: Workspace) -> Workspace:
+        """Resume the paused workspace: every process in its container goes on from where it
+        was, its server among them, and its channel is opened again when it is next needed.
+        Refused as ``_power_refusal`` says (``workspace_not_paused`` for one that is not), and
+        looked at again, under the images' lock and the workspace's, which it holds throughout.
+        The row is written ready only once the runtime says the container runs and is not
+        paused; otherwise it stays paused, and is ``workspace_resume_failed``. The workspace as
+        it is then."""
+        self._refuse_power(workspace, RESUME)
+        with self._images_lock, self.lock(workspace.id):
+            now = self.get(workspace.id)
+            if now is None:
+                raise Problem("workspace_not_found")
+            self._refuse_power(now, RESUME)
+            name = now.container
+            try:
+                self.runtime.unpause(name)
+                resumed = not self.runtime.paused(name) and self.runtime.running(name)
+            except (RuntimeFailed, RuntimeUnavailable) as error:
+                log.warning("workspace %s was not resumed: %s", now.id, error)
+                resumed = False
+            if not resumed:
+                raise Problem("workspace_resume_failed")
+            self._set(now.id, state=READY)
+        return self.get(now.id) or now
 
     def start(self, workspace: Workspace) -> Workspace:
         """Start the stopped workspace, in the background, as a restore brings back a workspace
@@ -2969,10 +3167,11 @@ class Workspaces:
 
     def listing(self, workspaces: list[Workspace]) -> list[dict]:
         """Each workspace as the API shows it, its server read side by side with the others',
-        but for one whose container a rebuild replaces just now, one stopped and one being
-        stopped or started, none of which is reached; with its rebuild, whether one may be asked
-        for now (``rebuild_refusal``, as the route asks), whether it may be stopped or started
-        now (``_power_refusal``), and whether it is being stopped or started (``starting``)."""
+        but for one whose container a rebuild replaces just now, one stopped or paused and one
+        being stopped, started or paused, none of which is reached; a paused one shows the
+        Claude Code version its server runs. With its rebuild, whether one may be asked for now
+        (``rebuild_refusal``, as the route asks), whether it may be stopped, started, paused or
+        resumed now (``_power_refusal``), and whether it is being stopped, started or paused."""
 
         def shown(workspace: Workspace) -> dict:
             entry = {
@@ -2998,16 +3197,24 @@ class Workspaces:
                 is None,
                 "stoppable": self._power_refusal(workspace, STOP, upgrading) is None,
                 "startable": self._power_refusal(workspace, START, upgrading) is None,
+                "pausable": self._power_refusal(workspace, PAUSE, upgrading) is None,
+                "resumable": self._power_refusal(workspace, RESUME, upgrading) is None,
                 "stopping": self.stopping(workspace.id),
                 "starting": self.starting(workspace.id),
+                "pausing": self.pausing(workspace.id),
             }
             code = None
             if entry["stopping"]:
                 code = "workspace_stopping"
             elif entry["starting"]:
                 code = "workspace_starting"
+            elif entry["pausing"]:
+                code = "workspace_pausing"
             elif workspace.state == HALTED:
                 code = "workspace_stopped"
+            elif workspace.state == PAUSED:
+                code = "workspace_paused"
+                entry["claude_version"] = workspace.claude_version  # its server runs on, frozen
             elif workspace.state == READY and workspace.rebuild_state == REBUILD_SWITCHING:
                 code = "workspace_rebuilding"
             if code is not None:
@@ -3136,14 +3343,20 @@ class Workspaces:
     def _still_ready(self, workspace_id: int) -> None:
         """Refuse what reaches the workspace's server once it is no longer ready: called under
         the workspace's lock, which a Stop holds while it stops the server and writes the row
-        stopped, and a rebuild while it writes the switch, by a request that found it ready
-        before. One being stopped is ``workspace_stopping``, one stopped ``workspace_stopped``,
-        one gone or in any other state ``workspace_not_ready``; then ``_not_switching``."""
+        stopped, a Pause while it pauses the container and writes the row paused, and a rebuild
+        while it writes the switch, by a request that found it ready before. One being stopped is
+        ``workspace_stopping``, one being paused ``workspace_pausing``, one stopped
+        ``workspace_stopped``, one paused ``workspace_paused``, one gone or in any other state
+        ``workspace_not_ready``; then ``_not_switching``."""
         if self.stopping(workspace_id):
             raise Problem("workspace_stopping")
+        if self.pausing(workspace_id):
+            raise Problem("workspace_pausing")
         now = self.get(workspace_id)
         if now is not None and now.state == HALTED:
             raise Problem("workspace_stopped")
+        if now is not None and now.state == PAUSED:
+            raise Problem("workspace_paused")
         if now is None or now.state != READY:
             raise Problem("workspace_not_ready")
         self._not_switching(workspace_id)
@@ -3174,8 +3387,9 @@ class Workspaces:
         return answer
 
     def pinned_servers(self, versions: set[str] | None = None) -> list[tuple[Workspace, str]]:
-        """The workspaces with a Claude Code version recorded whose server runs, cannot be read
-        or is being started, each with that version; with ``versions``, only those among them.
+        """The workspaces with a Claude Code version recorded whose server runs, cannot be read,
+        is being started or is paused, each with that version; with ``versions``, only those
+        among them.
         A server that cannot be read counts as running, so no version it may run is lost, and
         the row's ``server`` flag is not believed: the record of a version and the flag are two
         writes, and only tmux saying there is no server frees the version."""
@@ -3188,6 +3402,9 @@ class Workspaces:
                 continue
             if workspace.id in starting or workspace.rebuild_state == REBUILD_SWITCHING:
                 found.append((workspace, version))  # not reached while its container is replaced
+                continue
+            if workspace.state == PAUSED or self.pausing(workspace.id):
+                found.append((workspace, version))  # not reached: it is frozen
                 continue
             if workspace.state != READY:
                 continue
@@ -3219,9 +3436,17 @@ class Workspaces:
 
     def running(self, person: int) -> list[Workspace]:
         """The person's workspaces whose server runs; one that cannot be read counts as
-        running, so nothing waiting for them all to stop goes on too soon."""
+        running, so nothing waiting for them all to stop goes on too soon, and so does a paused
+        one's, and one being paused, neither of which is read: a read begun while it is being
+        paused would freeze with the container."""
         found = []
         for workspace in self.of_person(person):
+            if workspace.state == PAUSED and workspace.server:
+                found.append(workspace)  # frozen, not stopped
+                continue
+            if workspace.server and self.pausing(workspace.id):
+                found.append(workspace)  # about to be frozen
+                continue
             if workspace.state != READY or not workspace.server:
                 continue
             if workspace.rebuild_state == REBUILD_SWITCHING:
@@ -3235,6 +3460,20 @@ class Workspaces:
             if status is not None and status.get("exit_code") is None:
                 found.append(workspace)
         return found
+
+    def resume_paused(self, person: int) -> None:
+        """Resume each of the person's paused workspaces that has a server, so that
+        ``stop_running`` reaches its server: what a sign-out that does not keep sessions does
+        first. Called before the person's lock is taken, never under it: a Resume takes the
+        images' lock, which is taken before a workspace's as the person's is, never inside it.
+        One that is not resumed is logged, and its server counts as running (``running``)."""
+        for workspace in self.of_person(person):
+            if workspace.state != PAUSED or not workspace.server:
+                continue
+            try:
+                self.resume(workspace)
+            except Problem as refused:
+                log.warning("workspace %s was not resumed: %s", workspace.id, refused.code)
 
     def stop_running(self, person: int) -> None:
         """Stop every running server of the person's, under their lock, so no start slips
@@ -3510,7 +3749,9 @@ class Workspaces:
         nothing waits for it; a deletion meanwhile sets the event that stops it
         (``_working_on``). With ``only_switching``, only a ready workspace in the switch that no
         thread works on is looked at (``_left_in_switch``). A stopped workspace follows its
-        container (``_restore_halted``). Why a lost container could not be made again, where
+        container (``_restore_halted``), and so does a paused one (``_restore_paused``); a ready
+        one whose container is paused is paused, and nothing is reached in it. Why a lost
+        container could not be made again, where
         nothing is raised, is said to ``report`` (a Start's). From the container's start, until
         its start commands have run, it is being started (``_mark_starting``), unless its
         container was kept running or a switch cut short is put back."""
@@ -3531,12 +3772,21 @@ class Workspaces:
                     if not self._restore_halted(now):
                         return
                     now = self.get(now.id)
+                elif now.state == PAUSED:
+                    if not self._restore_paused(now):
+                        return
+                    now = self.get(now.id)
                 elif now.state != READY:
                     self._restore_one(now)
                     return
                 again = self._restore_rebuild(now)  # a rebuild a restart cut short
                 now = self.get(now.id)
                 lost = not self.runtime.exists(now.container)
+                if not lost and self.runtime.paused(now.container):
+                    # Paused outside rcman: it stays so, as one rcman paused does.
+                    self._set(now.id, state=PAUSED)
+                    log.info("workspace %s is paused, so it is paused", now.id)
+                    return
                 kept = not lost and self.runtime.running(now.container)
                 if not lost and not kept:
                     self.runtime.start(now.container)
@@ -3551,16 +3801,47 @@ class Workspaces:
         container runs - started outside rcman, or come up after its Start was told it had not -
         is ready again, and nothing is stopped, since that would end what runs in it; one
         whose container is stopped or lost stays stopped, and a rebuild a restart cut short
-        before it started the container is settled. Whether it is ready now, to be brought back
-        as a ready one is."""
+        before it started the container is settled. One whose container is paused, as only
+        something outside rcman pauses a stopped one's, is stopped as its Stop asked: resumed, its
+        Docker daemons ended (``_stop_daemons``), and then stopped. Whether it is ready now, to
+        be brought back as a ready one is."""
         name = workspace.container
-        if self.runtime.exists(name) and self.runtime.running(name):
+        if self.runtime.exists(name) and self.runtime.paused(name):
+            log.warning(
+                "workspace %s is stopped but its container was paused: it is stopped", workspace.id
+            )
+            self.runtime.unpause(name)
+            self._stop_daemons(workspace.id, name)
+            self.runtime.stop(name)
+        elif self.runtime.exists(name) and self.runtime.running(name):
             self._set(workspace.id, state=READY, error=None)
             log.info("workspace %s runs, so it is ready again", workspace.id)
             return True
         if workspace.rebuild_state is not None:
             self._discard_next(workspace.id)
             self._set(workspace.id, rebuild_state=None, rebuild_error=REBUILD_MESSAGES["restarted"])
+        return False
+
+    def _restore_paused(self, workspace: Workspace) -> bool:
+        """Under the workspace's lock, a paused workspace as a restore finds it: one whose
+        container is still paused, as a restart or an upgrade of rcman leaves it, is left as it
+        is, nothing reached in it; one whose container runs, resumed outside rcman, is ready
+        again, to be brought back as one that kept running; one whose container is stopped or
+        lost, as a restart of the machine leaves it, is stopped, its server's version no longer
+        recorded, and a Start brings it back. Whether it is ready now."""
+        name = workspace.container
+        there = self.runtime.exists(name)
+        if there and self.runtime.paused(name):
+            return False
+        if there and self.runtime.running(name):
+            self._set(workspace.id, state=READY)
+            log.info("workspace %s runs, so it is ready again", workspace.id)
+            return True
+        self._set(workspace.id, state=HALTED, claude_version=None)
+        log.info(
+            "workspace %s was paused, and its container no longer runs: it is stopped",
+            workspace.id,
+        )
         return False
 
     def _container_back(self, workspace_id: int, report: Callable[[str], None]) -> None:
@@ -4012,18 +4293,25 @@ class Workspaces:
 
     def _stopping_any(self) -> bool:
         with self._lock:
-            return bool(self._stopping)
+            return bool(self._stopping or self._pausing)
 
     def _stopping_ids(self) -> list[int]:
         with self._lock:
             return sorted(self._stopping)
 
+    def _pausing_ids(self) -> list[int]:
+        with self._lock:
+            return sorted(self._pausing)
+
     def _worked_on(self, workspace_id: int) -> bool:
         """Whether a thread of this process makes, rebuilds or restores the workspace, or puts
-        it back (``settle_left_over``) - another than the one asking -, or stops or starts it."""
+        it back (``settle_left_over``) - another than the one asking -, or stops, starts or
+        pauses it."""
         if self._busy(workspace_id):
             return True
-        return self.stopping(workspace_id) or self.starting(workspace_id)
+        return (
+            self.stopping(workspace_id) or self.starting(workspace_id) or self.pausing(workspace_id)
+        )
 
     def _busy(self, workspace_id: int) -> bool:
         """Whether a thread of this process makes, rebuilds or restores the workspace, or puts
@@ -4040,7 +4328,8 @@ class Workspaces:
     def close(self) -> None:
         """Stop: let restore finish the step it is on, and wait, CLOSE_WITHIN_SECONDS in all, for
         it, its workspaces' tasks, the threads making, rebuilding or starting a workspace, the
-        Stops under way and the put-backs to end, told by ``_changed``; then close every channel.
+        Stops and Pauses under way and the put-backs to end, told by ``_changed``; then close
+        every channel.
         What has not ended by then is said in the journal, and left to the next start."""
         with self._changed:
             self._closing.set()
@@ -4063,11 +4352,13 @@ class Workspaces:
                 sorted(self._putting_back),
                 sorted(self._bringing_up),
                 self._stopping_ids(),
+                self._pausing_ids(),
             )
         if not done:
             log.warning(
                 "rcman closes with work that did not end: restore running %s, %s restore tasks, "
-                "workspaces being made %s, being put back %s, being started %s, being stopped %s",
+                "workspaces being made %s, being put back %s, being started %s, being stopped %s, "
+                "being paused %s",
                 *left,
             )
         self.close_channels()

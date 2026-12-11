@@ -27,6 +27,9 @@ type Workspace = {
   startable: boolean;
   stopping: boolean;
   starting: boolean;
+  pausable: boolean;
+  resumable: boolean;
+  pausing: boolean;
 };
 
 // No rebuild under way, and none asked for before.
@@ -52,6 +55,9 @@ function workspace(id: number, name: string, extra: Partial<Workspace> = {}): Wo
     startable: false,
     stopping: false,
     starting: false,
+    pausable: false,
+    resumable: false,
+    pausing: false,
     ...extra,
   };
 }
@@ -810,8 +816,9 @@ test("Stop is sent at once, and once; the stopped workspace says so where it is 
 
   // Pressed, it stops at once, says it is stopping, and a second press sends nothing more.
   await userEvent.click(await card.findByRole("button", { name: m.stopWorkspace }));
+  expect(card.queryByRole("button", { name: m.pauseWorkspace })).toBeNull(); // not pausable
   const stopping = await card.findByRole("button", { name: m.stopWorkspaceBusy });
-  expect(stopping).toBeDisabled();
+  expect(stopping).toHaveAttribute("aria-disabled", "true");
   await userEvent.click(stopping);
   expect(fake.made("POST", "/api/workspaces/1/stop")).toHaveLength(1);
   current = halted();
@@ -855,4 +862,79 @@ test("Stop is sent at once, and once; the stopped workspace says so where it is 
     "true",
   );
   expect(fake.made("POST", "/api/workspaces/1/start")).toHaveLength(1);
+});
+
+test("Pause is sent at once, and once; the paused workspace says Paused where it is read, and Resume leads, sent once", async () => {
+  const ready = () =>
+    workspace(1, "alpha", {
+      stoppable: true,
+      pausable: true,
+      ports: PORTS,
+      server: server(1, "connected"),
+    });
+  let current = ready();
+  let paused: (answer: unknown) => void = () => {};
+  let resumed: (answer: unknown) => void = () => {};
+  const fake = dashboard([], {
+    "GET /api/workspaces": () => ({ ...listing([current]), forwarding: true }),
+    ...changedSays(null),
+    "POST /api/workspaces/1/pause": () => new Promise((resolve) => (paused = resolve)),
+    "POST /api/workspaces/1/resume": () => new Promise((resolve) => (resumed = resolve)),
+  });
+  renderApp("/?workspace=1");
+  const card = await containerCard();
+
+  // Pause beside Stop; pressed, it pauses at once, says it is pausing, and a second press sends
+  // nothing more.
+  const pause = await card.findByRole("button", { name: m.pauseWorkspace });
+  expect(card.getAllByRole("button").map((b) => b.textContent)).toEqual([
+    m.pauseWorkspace,
+    m.stopWorkspace,
+  ]);
+  await userEvent.click(pause);
+  const pausing = await card.findByRole("button", { name: m.pauseWorkspaceBusy });
+  expect(pausing).toHaveAttribute("aria-disabled", "true");
+  await userEvent.click(pausing);
+  expect(fake.made("POST", "/api/workspaces/1/pause")).toHaveLength(1);
+  current = workspace(1, "alpha", {
+    state: "paused",
+    stoppable: true,
+    resumable: true,
+    server_error: { code: "workspace_paused", title: "Planted: paused." },
+  });
+  paused({ workspace: current });
+
+  // Paused: its pill, server, ports, terminal and files say so; Stop is still offered, and Resume
+  // leads, the panel's one primary.
+  const opened = within(await panel("alpha"));
+  const title = opened.getByRole("heading", { name: "alpha", level: 2 });
+  await waitFor(() => expect(title).toHaveFocus());
+  expect(opened.getByText(m.workspaceStates.paused)).toBeInTheDocument();
+  const resume = await opened.findByRole("button", { name: m.resumeWorkspace });
+  expect(resume).toHaveClass("primary");
+  const overview = opened.getByRole("tabpanel", { name: m.tabOverview });
+  expect(overview.querySelectorAll(".primary")).toHaveLength(0);
+  const serverCard = within(opened.getByRole("region", { name: m.serverTitle }));
+  expect(serverCard.getByText(m.serverPower.workspace_paused)).toBeInTheDocument();
+  expect(serverCard.queryByRole("alert")).toBeNull();
+  expect((await portsCard()).getByText(m.portsPower.workspace_paused)).toBeInTheDocument();
+  expect(card.getAllByRole("button").map((b) => b.textContent)).toEqual([m.stopWorkspace]);
+  await userEvent.click(await tab(m.tabTerminal));
+  expect(opened.getByText(m.terminalPower.workspace_paused)).toBeInTheDocument();
+  expect(sockets()).toEqual([]); // no terminal is asked of a paused workspace
+  await userEvent.click(await tab(m.tabFiles));
+  expect(opened.getByText(m.filesPower.workspace_paused)).toBeInTheDocument();
+  expect(fake.made("GET", "/api/workspaces/1/files")).toEqual([]); // nor a listing
+
+  // Resume says it is resuming while its request runs, is sent once, and once the workspace runs
+  // again the button goes and focus goes to the panel's heading.
+  await userEvent.click(resume);
+  const resuming = await opened.findByRole("button", { name: m.resumeWorkspaceBusy });
+  expect(resuming).toHaveAttribute("aria-disabled", "true");
+  await userEvent.click(resuming);
+  expect(fake.made("POST", "/api/workspaces/1/resume")).toHaveLength(1);
+  current = ready();
+  resumed({ workspace: current });
+  await waitFor(() => expect(opened.queryByRole("button", { name: /Resum/ })).toBeNull());
+  await waitFor(() => expect(title).toHaveFocus());
 });

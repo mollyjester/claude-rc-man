@@ -320,11 +320,60 @@ def host_runtime(tmp_path: Path, kind=None, **more):
                 runtime.remove(name)
 
 
+def pausable(runtime, monkeypatch) -> None:
+    """The host runtime made pausable, as Podman is, for the rest of the test: ``pause`` marks a
+    workspace's folder (PAUSED_MARK) and ``unpause`` takes the mark away, ``paused`` reads it,
+    and a paused workspace does not run (``running``), as Podman says of a paused container, and
+    takes no exec, channel or stream (RuntimeFailed), as a new exec in a paused container fails,
+    nor a stop or a start, which Podman refuses for a paused container, so that a path that
+    reaches a paused workspace fails loudly. Called partway through a test,
+    like ``recorded_steps``, and before it where both are."""
+    from rcman.runtime import RuntimeFailed
+
+    def mark(name: str) -> Path:
+        return runtime.root / name / PAUSED_MARK
+
+    def pause(name: str) -> None:
+        if not runtime.exists(name):
+            raise RuntimeFailed(f"no such workspace: {name}")
+        mark(name).touch()
+
+    def unpause(name: str) -> None:
+        if not paused(name):
+            raise RuntimeFailed(f"the workspace {name} is not paused")
+        mark(name).unlink()
+
+    def paused(name: str) -> bool:
+        return runtime.exists(name) and mark(name).exists()
+
+    def refused_while_paused(real):
+        def call(name: str, *args, **kwargs):
+            if paused(name):
+                raise RuntimeFailed(f"the workspace {name} is paused")
+            return real(name, *args, **kwargs)
+
+        return call
+
+    running = runtime.running
+    monkeypatch.setattr(runtime, "pausable", True)
+    monkeypatch.setattr(runtime, "pause", pause)
+    monkeypatch.setattr(runtime, "unpause", unpause)
+    monkeypatch.setattr(runtime, "paused", paused)
+    monkeypatch.setattr(runtime, "running", lambda name: running(name) and not paused(name))
+    for name in ("exec", "channel", "stream", "stop", "start"):
+        monkeypatch.setattr(runtime, name, refused_while_paused(getattr(runtime, name)))
+
+
+# The mark a paused workspace's folder has where the host runtime is made pausable (``pausable``).
+PAUSED_MARK = ".paused"
+
+
 def recorded_steps(runtime, monkeypatch) -> list[tuple[str, str]]:
-    """Each call of the runtime's ``stop_daemons``, ``stop`` and ``discard``, recorded in order
-    as (step, the container's name) in the list returned, and then made as it would have been."""
+    """Each call of the runtime's ``stop_daemons``, ``stop``, ``discard``, ``pause`` and
+    ``unpause``, recorded in order as (step, the container's name) in the list returned, and
+    then made as it would have been."""
     calls: list[tuple[str, str]] = []
-    for step in ("stop_daemons", "stop", "discard"):
+    for step in ("stop_daemons", "stop", "discard", "pause", "unpause"):
         real = getattr(runtime, step)
 
         def recorded(name: str, step=step, real=real):
@@ -505,6 +554,8 @@ CALLS = {
     ("POST", "/api/workspaces/{workspace}/rebuild"): {"json": {"confirm": True}},
     ("POST", "/api/workspaces/{workspace}/stop"): {},
     ("POST", "/api/workspaces/{workspace}/start"): {},
+    ("POST", "/api/workspaces/{workspace}/pause"): {},
+    ("POST", "/api/workspaces/{workspace}/resume"): {},
     ("GET", "/api/workspaces/{workspace}/devcontainer"): {},
     ("GET", "/api/workspaces/{workspace}/files"): {"params": {"path": "work"}},
     ("GET", "/api/workspaces/{workspace}/files/download/check"): {"params": {"path": "work"}},

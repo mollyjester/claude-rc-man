@@ -594,6 +594,21 @@ def test_a_pull_passes_each_line_it_prints_on(tmp_path):
     assert fake_calls(tmp_path) == [["pull", "docker.io/library/x"]]
 
 
+def test_pause_unpause_and_paused_are_podmans_own_verbs(tmp_path):
+    """Podman says a paused container is not running, so whether one is paused is its own
+    field."""
+    podman = fake_podman(tmp_path, "if args[0] == 'container':\n    print('true')\n")
+    assert podman.pausable
+    podman.pause("rcman-ws-7")
+    podman.unpause("rcman-ws-7")
+    assert podman.paused("rcman-ws-7") is True
+    assert fake_calls(tmp_path) == [
+        ["pause", "rcman-ws-7"],
+        ["unpause", "rcman-ws-7"],
+        ["container", "inspect", "--format", "{{.State.Paused}}", "rcman-ws-7"],
+    ]
+
+
 def tar_of(files: dict[str, bytes]) -> bytes:
     import io
     import tarfile

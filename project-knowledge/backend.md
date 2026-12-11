@@ -38,7 +38,7 @@ the OpenAPI description it serves at `/api/openapi.json`, browsable at
 | `spa.py` | Serving the built frontend: its files, and `index.html` for every other path not under `/api`; installed after every router. `index.html` names the build's files by the hashes of their contents, which Vite puts in their names under `assets/`, so every file outside `assets/`, `index.html` among them, is served with `Cache-Control: no-cache`, which has the browser ask again before it uses the one it kept, and a page loaded after an upgrade names the new build's files; those under `assets/`, which never change, are kept for a year (`immutable`) |
 | `routes.py` | The app's routes as FastAPI resolves them after including routers, and which of them are for administrators |
 | `routers/` | One module per area: `me`, `workspaces`, `servers`, `git`, `github`, `claude`, `people`, `audit_log`, `attention`, `monitor`, `forwarding_settings`, `files_settings`, `microsoft_settings`, `auth`, `forward`, `docs`, `client_errors`, `terminal`, `files`, `rcman_upgrade` |
-| `routers/workspaces.py` | The person's workspaces, under `/api/workspaces`: listing them with their servers, making one, deleting one, telling whether one's devcontainer.json changed, rebuilding, stopping and starting one (see [Workspaces and servers](#workspaces-and-servers)); the listing is an object, `workspaces`, `claude_approved` (the version a server started now would run, `null` where none is), so that the page can set each server's `claude_version` beside it, `rcman_upgrading`, whether an upgrade of rcman is under way (see [Upgrading rcman](#upgrading-rcman)), and `forwarding`, whether ports are forwarded now; every entry of the person's own, the listing's and those its other routes answer, has its forwarded ports (`ports`, see [Port forwarding](#port-forwarding)) |
+| `routers/workspaces.py` | The person's workspaces, under `/api/workspaces`: listing them with their servers, making one, deleting one, telling whether one's devcontainer.json changed, rebuilding, stopping, starting, pausing and resuming one (see [Workspaces and servers](#workspaces-and-servers)); the listing is an object, `workspaces`, `claude_approved` (the version a server started now would run, `null` where none is), so that the page can set each server's `claude_version` beside it, `rcman_upgrading`, whether an upgrade of rcman is under way (see [Upgrading rcman](#upgrading-rcman)), and `forwarding`, whether ports are forwarded now; every entry of the person's own, the listing's and those its other routes answer, has its forwarded ports (`ports`, see [Port forwarding](#port-forwarding)) |
 | `routers/servers.py` | A workspace's server, under `/api/servers`: start, resume, stop, forget, confirm and output, each by the workspace's id; and everyone's, for administrators |
 | `accounts.py`, `routers/claude.py` | Each person's Claude sign-in, signing in and out of it, and its state; `routers/me.py` signs out of rcman — see [Claude accounts](#claude-accounts) |
 | `repository.py` | A workspace's git repository: the verbs of the Changes section, run in the workspace through its channel and `exec`, each wrapped in the workspace's `timeout` tool (see [git in workspaces](#git-in-workspaces)) |
@@ -151,23 +151,25 @@ channels and servers, and what rcman brings back when it starts, is in
 A workspace belongs to one person, and a route reaches only the signed-in
 person's: another's is `workspace_not_found`, as if it were not there. The exceptions are an
 administrator's: the limits the People page sets on anyone's workspace (see [Limits](#limits)),
-and a Stop of anyone's workspace (below), which the Everyone page offers. A
+and a Stop, a Pause or a Resume of anyone's workspace (below), which the Everyone page offers. A
 server's verbs need the workspace `ready` (`Workspaces.ready`), or answer `workspace_not_ready`,
-`workspace_stopped` for one that is stopped, `workspace_stopping` while a Stop of it is under
-way, `workspace_starting` while it is being started (a Start, or a restore or a stopped
+`workspace_stopped` for one that is stopped, `workspace_paused` for one that is paused,
+`workspace_stopping` while a Stop of it is under way, `workspace_pausing` while a Pause of it is,
+`workspace_starting` while it is being started (a Start, or a restore or a stopped
 workspace's Rebuild bringing its container back), and `workspace_rebuilding` while a rebuild
 replaces its container; a start, a resume, a stop, a forget and a confirm ask again under the
-workspace's lock (`Workspaces._still_ready`), so that one let in before a Stop of the workspace
-finds it stopped and changes nothing, `wanted` among it, and a start or a resume asks there
+workspace's lock (`Workspaces._still_ready`), so that one let in before a Stop or a Pause of the
+workspace finds it stopped or paused and changes nothing, `wanted` among it, and a start or a resume asks there
 again whether it is being started (`Workspaces.start_server`). The
 prefix of a server's sessions is the person's, or the workspace's name while
 they have set none (`prefix_of`). A start, a resume, a stop and a forget record
 what should run in the workspace's row, which restoring reads. The listing
 reads every workspace's server side by side, in at most `LISTING_WORKERS`
 threads; a workspace whose server cannot be read is listed with why, as
-`server_error`, and one whose container a rebuild is replacing, one stopped and one being
-stopped or started are not read and are listed with `workspace_rebuilding`, `workspace_stopped`,
-`workspace_stopping` or `workspace_starting` there. Each entry has `device`, the workspace's container name
+`server_error`, and one whose container a rebuild is replacing, one stopped or paused and one
+being stopped, started or paused are not read and are listed with `workspace_rebuilding`,
+`workspace_stopped`, `workspace_paused`, `workspace_stopping`, `workspace_starting` or
+`workspace_pausing` there; a paused one keeps its `claude_version`. Each entry has `device`, the workspace's container name
 (`Workspace.container`, `rcman-ws-<id>`), in every state: under Podman it is also the
 container's hostname, which Claude Code names its server after, so it is the device name
 claude.ai and the Claude app show for the workspace's server
@@ -185,6 +187,7 @@ Rebuilding (`routers/workspaces.py`; how it works is [runtime.md](runtime.md#reb
   `rebuild_confirm_required`, 422), answers 202 and the workspace's entry, and rebuilds it in the
   background; audited as `workspace.rebuild`, the target the workspace's name. Its refusals are
   those of `Workspaces.rebuild_refusal`: `rcman_upgrading`, `rcman_starting`,
+  `workspace_stopping`, `workspace_starting`, `workspace_pausing`, `workspace_paused`,
   `workspace_rebuilding`, `workspace_not_ready`, `rebuild_empty` and `rebuild_no_container`
   (409), and `workspace_not_found` for another's.
 - Each entry of the listing has `rebuild` - its `state` (`preparing`, `switching`,
@@ -195,41 +198,58 @@ Rebuilding (`routers/workspaces.py`; how it works is [runtime.md](runtime.md#reb
   workspace cloned from a repository whose volume is there may be rebuilt: it is started first,
   without its server.
 
-Stopping and starting (`routers/workspaces.py`; how they work is
-[runtime.md](runtime.md#stopping-and-starting-a-workspace)):
+Stopping, starting, pausing and resuming (`routers/workspaces.py`; how they work is
+[runtime.md](runtime.md#stopping-and-starting-a-workspace) and
+[runtime.md](runtime.md#pausing-and-resuming-a-workspace)):
 
 - `POST /api/workspaces/{workspace}/stop` answers 200 and the workspace's entry, stopped
   (`halted`); audited as `workspace.stop`, the target the workspace's name, or for another's,
   `<email>/<name>`. Its owner may stop it, and so may an administrator, anyone's, recorded as
   themselves, and answered the workspace as the
-  Everyone page shows it (`everyone.shown`, below), nothing more. A container that is still running, or whose state cannot be told, afterwards is
-  `workspace_stop_failed` (502), in the catalogue's words and never Podman's, and the workspace
-  stays ready.
+  Everyone page shows it (`everyone.shown`, below), nothing more. A paused workspace may be
+  stopped: it is resumed first. A container that is still running, or whose state cannot be
+  told, afterwards is `workspace_stop_failed` (502), in the catalogue's words and never Podman's,
+  and the workspace stays ready; one that could not be resumed is `workspace_resume_failed`
+  (502), and the workspace stays paused, nothing of it stopped.
 - `POST /api/workspaces/{workspace}/start` answers 202 and the workspace's entry, and starts it in
   the background; audited as `workspace.start`, the target the workspace's name. Only its owner
   may start it.
-- The refusals of both are those of `Workspaces._power_refusal`, in its order: `rcman_upgrading`,
-  `rcman_starting`; for a Start, the instructions for Claude missing from the tools
-  (`workspace_failed`, 502, with the installer's words as its title); `workspace_not_ready` for
-  one being made, deleted or failed; `workspace_stopping` while a Stop of it is under way and
-  `workspace_starting` while it is being started (a Start, or a restore or a Rebuild bringing
-  its container back); `workspace_rebuilding` while it is rebuilt or worked on;
-  `workspace_stopped` for a Stop of a stopped one, `workspace_not_stopped` for a Start of a ready
-  one (409); and `workspace_not_found` for another's.
-- Each entry of the listing has `stoppable` and `startable`, `_power_refusal` being none for each
-  verb, and `stopping` and `starting`, whether a Stop of it is under way and whether it is being
-  started (a Start, or a restore or a Rebuild bringing its container back). A stopped
+- `POST /api/workspaces/{workspace}/pause` and `POST /api/workspaces/{workspace}/resume` answer
+  200 and the workspace's entry, paused (`paused`) or ready again; audited as `workspace.pause`
+  and `workspace.resume`, who may and how an administrator's is recorded and answered as for a
+  Stop. A container the runtime does not then say is paused is `workspace_pause_failed`, and one
+  it does not say runs unpaused `workspace_resume_failed` (502), the workspace staying as it was.
+- The refusals of the four are those of `Workspaces._power_refusal`, in its order:
+  `rcman_upgrading`, `rcman_starting`; for a Start, the instructions for Claude missing from the
+  tools (`workspace_failed`, 502, with the installer's words as its title); for a Pause,
+  `workspace_not_pausable` where the runtime pauses nothing (the host runtime);
+  `workspace_not_ready` for one being made, deleted or failed; `workspace_stopping` while a Stop
+  of it is under way, `workspace_starting` while it is being started (a Start, or a restore or a
+  Rebuild bringing its container back) and `workspace_pausing` while a Pause of it is under way;
+  `workspace_rebuilding` while it is rebuilt or worked on; `workspace_stopped` for a Stop or a
+  Pause of a stopped one, `workspace_paused` for a Start or a Pause of a paused one,
+  `workspace_not_stopped` for a Start of a ready one (409); and `workspace_not_found` for
+  another's. A Resume is refused only `rcman_starting`, `workspace_stopping`, `workspace_pausing`
+  and `workspace_not_paused` for one that is not paused (409), and is let through while rcman is
+  upgraded: an unpause either happened or did not, and the upgrade's restart follows whichever
+  (see [runtime.md](runtime.md#pausing-and-resuming-a-workspace)). A Stop of a paused one is
+  still `rcman_upgrading` then.
+- Each entry of the listing has `stoppable`, `startable`, `pausable` and `resumable`,
+  `_power_refusal` being none for each verb, and `stopping`, `starting` and `pausing`, whether a
+  Stop of it is under way, whether it is being started (a Start, or a restore or a Rebuild
+  bringing its container back) and whether a Pause of it is under way. A stopped
   workspace whose Start could not bring its container up is stopped still, and says why in its
   `error` (`problems.POWER_MESSAGES` and the cause).
 
 `everyone.py` lists every person's workspaces for administrators
 (`GET /api/servers/everyone`), each workspace with only its id, name, `device`, state, server,
-`server_error`, `claude_version`, `stoppable` and `stopping`, copied one by one from the listing
-(`everyone.shown`, which the administrator's Stop answers with too), so nothing else the listing
-answers reaches it, and each server with only `SERVER_FIELDS` — never its screen or its
-claude.ai address. The one thing an administrator may do to another person's workspace from it is
-stop it (`POST /api/workspaces/{workspace}/stop`); no other route lets one person act on
-another's workspaces.
+`server_error`, `claude_version`, `stoppable`, `stopping`, `pausable`, `resumable` and `pausing`,
+copied one by one from the listing (`everyone.shown`, which the administrator's Stop, Pause and
+Resume answer with too), so nothing else the listing answers reaches it, and each server with
+only `SERVER_FIELDS` — never its screen or its claude.ai address. What an administrator may do to
+another person's workspace from it is stop, pause and resume it
+(`POST /api/workspaces/{workspace}/stop`, `/pause` and `/resume`); no other route lets one
+person act on another's workspaces.
 
 ## Limits
 
@@ -297,8 +317,12 @@ credentials file every workspace of theirs shares (see
   waits for its code — after a stop, a forget or a deletion, never failing
   them; every `IDLE_CHECK_SECONDS`, which catches a server that ended by
   itself and leaves a person whose lock is held for its next round; when the
-  Claude page reads the state; and when rcman starts. Without it, their running
-  servers are stopped first and it finishes at once; the page offers that while
+  Claude page reads the state; and when rcman starts. A paused workspace's server counts as
+  running (`Workspaces.running`), unread: the sign-out waits for a Stop of the workspace, or for
+  its server to stop once it is resumed. Without it, their paused workspaces with a server are
+  resumed first (`Workspaces.resume_paused`, before the person's lock is taken, since a Resume
+  takes the images' lock, never taken inside the person's), their running
+  servers are stopped and it finishes at once; the page offers that while
   one waits, so a sign-out is never stuck. Finishing runs `claude auth logout`
   in a sign-in container, its answer only advisory, empties the file in place
   with `clear_account`, and forgets the account.
@@ -310,7 +334,8 @@ credentials file every workspace of theirs shares (see
   container ends itself.
 - **Signing out of rcman** (`POST /api/me/sign-out`, `me.sign_out`) ends the
   person's terminals (see [The terminal](#the-terminal)), stops the person's
-  running servers unless `keep_sessions`, the default, deletes a Microsoft session's cookie in
+  running servers, resuming their paused workspaces with a server first, unless `keep_sessions`,
+  the default, deletes a Microsoft session's cookie in
   its answer, and answers oauth2-proxy's sign-out address, which the page goes to: oauth2-proxy
   clears its own cookie and sends the browser to `/`, whose `forward_auth` leads to
   `/oauth2/start`. So it signs out of both.
@@ -320,8 +345,9 @@ credentials file every workspace of theirs shares (see
 `routers/git.py` names a workspace by its id (`workspace`, a query parameter or a
 body field, never a path) and runs git in it. `_run` finds the workspace among the
 signed-in person's ready ones (`Workspaces.ready`: `workspace_not_found` for another's
-or none, `workspace_stopped`, `workspace_stopping` and `workspace_starting` for one stopped or
-being stopped or started, `workspace_not_ready` otherwise, `workspace_rebuilding` while a rebuild
+or none, `workspace_stopped`, `workspace_paused`, `workspace_stopping`, `workspace_pausing` and
+`workspace_starting` for one stopped, paused or being stopped, paused or started,
+`workspace_not_ready` otherwise, `workspace_rebuilding` while a rebuild
 replaces its container), and calls a verb of `repository.Repository` on
 `Workspaces.repository(workspace)`: nothing is started and no server or workspace lock
 is taken. A change's audit target is the workspace's name; a commit's message and the
@@ -447,8 +473,9 @@ shells, one per workspace (`Terminals`, `app.state.terminals`).
   origin (`origin_refused`), and for a query naming no workspace (`validation_failed`). Once
   accepted, the workspace is found among the person's (`Workspaces.owned`): another's, or none,
   is `workspace_not_found`, an administrator's look at another's included; one of theirs that is
-  not ready is `workspace_not_ready`, one stopped or being stopped or started
-  `workspace_stopped`, `workspace_stopping` or `workspace_starting`, and one a rebuild replaces
+  not ready is `workspace_not_ready`, one stopped, paused or being stopped, paused or started
+  `workspace_stopped`, `workspace_paused`, `workspace_stopping`, `workspace_pausing` or
+  `workspace_starting`, and one a rebuild replaces
   the container of `workspace_rebuilding` (`Workspaces.ready`). Each is a `problem` frame, whose
   `problem` holds the problem details, and a close of `close_problem` plus the problem's status.
   The page then has `FIRST_RESIZE_SECONDS` to send its first `resize`, which it sends as the
@@ -478,10 +505,12 @@ shells, one per workspace (`Terminals`, `app.state.terminals`).
   (`Workspaces.on_removing`, before the container goes: `workspace_gone`); a rebuild replacing
   its container (`Workspaces.on_rebuilding`, before the old one is discarded:
   `workspace_rebuilding`); a Stop of its workspace (`Workspaces.on_stopping`, before the
-  container is stopped: `workspace_stopped`); and, every
+  container is stopped: `workspace_stopped`); a Pause of its workspace
+  (`Workspaces.on_pausing`, before the container is paused: `workspace_paused`); and, every
   `REVOCATION_SECONDS`, a look at the table finding the person no longer active (`not_allowed`)
   or the workspace no longer theirs (`workspace_gone`), stopped or being stopped
-  (`workspace_stopped`), not ready (`workspace_gone`), or being rebuilt
+  (`workspace_stopped`), paused or being paused (`workspace_paused`), not ready
+  (`workspace_gone`), or being rebuilt
   (`workspace_rebuilding`), which catches what rcman did
   not do itself, as `rcman-admin`'s deletions. That is revocation, not a time limit: there is
   none, nor an idle timeout. A look that fails, as on a database that is busy, is logged and
@@ -527,7 +556,7 @@ shells, one per workspace (`Terminals`, `app.state.terminals`).
 | `close_policy` | `1008` | A resize whose size is not a whole number in range; a binary frame before the first resize; no first resize within `FIRST_RESIZE_SECONDS` |
 | `close_closing` | `1012` | rcman is stopping |
 | `close_problem` | `4000` | Plus the problem's status, after a `problem` frame |
-| `reasons` | `terminal_replaced`, `workspace_gone`, `workspace_rebuilding`, `workspace_stopped`, `signed_out`, `not_allowed`, `service_closing` | What a `closed` frame says |
+| `reasons` | `terminal_replaced`, `workspace_gone`, `workspace_rebuilding`, `workspace_stopped`, `workspace_paused`, `signed_out`, `not_allowed`, `service_closing` | What a `closed` frame says |
 
 Binary frames are what is typed and what the shell prints, as bytes, both ways.
 
@@ -576,7 +605,7 @@ workspace cannot read (`folder_unreadable`, with that `path`), and with a limit 
 transfer's place and starts its stream only as it starts, so an answer dropped before its body
 (a browser gone during the scan, a row that could not be written) holds nothing; its reads run on
 `transfers.TRANSFER_THREADS`, and at the end of the program's output its exit code is waited for.
-One that is not 0, a stream ended by a Stop, a rebuild or a deletion, and a read that waited too
+One that is not 0, a stream ended by a Stop, a Pause, a rebuild or a deletion, and a read that waited too
 long each cut the answer (`TransferCut`): it is left unfinished, which the browser takes for a
 failed download, so a zip with something missing never ends as whole. The body is always
 closed, which ends the stream in the workspace, also when the browser goes away.
@@ -588,14 +617,15 @@ stream then checks again, writes its input to a temporary file beside the target
 (`files.TEMPORARY_PREFIX`), and links it to its name, which fails where the name is taken, or with
 `overwrite` renames it over the file; a link of that name is never followed (`ln -n`, `mv -T`).
 A refusal as the stream checks again answers its own code, and an upload ended by a Stop, a
-rebuild or a deletion that workspace's (`Transfers.ended_code`). A body that moves nothing for
+Pause, a rebuild or a deletion that workspace's (`Transfers.ended_code`). A body that moves nothing for
 `transfers.TRANSFER_IDLE_SECONDS`, either way, is `transfer_idle`.
 
 **Transfers.** `transfers.Transfers` (`app.state.transfers`) admits at most
 `TRANSFERS_PER_PERSON` of a person's and `TRANSFERS_IN_ALL` in all (`transfers_busy`), starts each
 stream under the workspace's lock once it is still ready, and lets the lock go once the stream's
-pidfile is written. A Stop, a rebuild and a deletion end every transfer of the workspace first
-(`end_all`, chained to `on_stopping`, `on_rebuilding` and `on_removing`), with the temporary file
+pidfile is written. A Stop, a Pause, a rebuild and a deletion end every transfer of the workspace
+first (`end_all`, chained to `on_stopping`, `on_pausing`, `on_rebuilding` and `on_removing`), with
+the temporary file
 of an upload, which then answers that workspace's code. Each row is written before the first
 byte: a download's when the endpoint returns (`Depends(Recorder(...), scope="function")`), an
 upload's once its stream has started (`Record.let_through`). It says the transfer was let
@@ -767,22 +797,26 @@ import the installer; `rcman_upgrade.Upgrades` is `app.state.upgrade`.
   it refuses while systemd cannot be read (`units_unreadable`), the path unit is not loaded and
   active (`path_inactive`), an upgrade is under way (`under_way`), a workspace is being made
   (`creating`), one is being rebuilt (`rebuilding`, `Workspaces.any_rebuilding`; see
-  [runtime.md](runtime.md#rebuilding)) or one is being stopped or started
-  (`stopping_or_starting`, `Workspaces.any_powering`, which a Stop's and a Start's admission
-  make true under the images' lock, and a restore or a stopped workspace's Rebuild, bringing a
-  container back, under the workspace's lock alone, so that only a Stop and a Start are sure
-  to see an upgrade's admission and be seen by it; see
+  [runtime.md](runtime.md#rebuilding)) or one is being stopped, started or paused
+  (`stopping_or_starting`, `Workspaces.any_powering`, which a Stop's, a Start's and a Pause's
+  admission make true under the images' lock, and a restore or a stopped workspace's Rebuild,
+  bringing a container back, under the workspace's lock alone, so that only a Stop, a Start and
+  a Pause are sure to see an upgrade's admission and be seen by it; a Resume is not refused,
+  and may run during the upgrade, which `close` does not wait for: harmless, as its unpause either
+  happened or did not and the restore after the restart follows the container's state; see
   [runtime.md](runtime.md#stopping-and-starting-a-workspace)); otherwise it records the request and writes the request file (`write_request`:
   a write and a close, never through a link).
 - **The freeze.** `Upgrades.under_way` is `Workspaces.upgrading`: a request held whose run has
   not written its status, within the grace or while systemd shows the service running, or a
   status of this boot that says `running` and that systemd does not contradict; it asks
   systemd only past the grace or for such a status, so a listing costs a file read.
-  `Workspaces.create`, and so a clone, `Workspaces.rebuild`, `Workspaces.stop` and
-  `Workspaces.start` ask it under the images' lock, and `ClaudeVersions.upgrade` after taking
-  `_upgrading`, each refusing with `rcman_upgrading`; since the admission holds both locks from
-  its checks to its record, a creation, a rebuild, a Stop, a Start or a roll-out is either seen by
-  its checks or refused. `GET /api/workspaces` and the versions
+  `Workspaces.create`, and so a clone, `Workspaces.rebuild`, `Workspaces.stop`,
+  `Workspaces.start` and `Workspaces.pause` ask it under the images' lock, and
+  `ClaudeVersions.upgrade` after taking `_upgrading`, each refusing with `rcman_upgrading`; since
+  the admission holds both locks from its checks to its record, a creation, a rebuild, a Stop, a
+  Start, a Pause or a roll-out is either seen by its checks or refused. A paused workspace stays
+  paused across the upgrade's restart (see
+  [runtime.md](runtime.md#pausing-and-resuming-a-workspace)). `GET /api/workspaces` and the versions
   report carry it as `rcman_upgrading`, for the pages to say why they offer none of them.
 - **Tests.** `tests/test_rcman_upgrade.py` holds the report with the option off and from a
   finished run's status, a run's state from recorded `systemctl show` output (`shown()`, which
@@ -1028,10 +1062,11 @@ owner's browser at `https://<port>-<workspace id>.ws.<DOMAIN>/`, DOMAIN the host
   WebSocket counts, an idle connection does not), at their lifetime (`reap`, every
   `REAP_SECONDS`), when forwarding is turned off (`off`, the store's listener, which only passes
   the work to the server's loop, where the idle relays are ended too), when their workspace is
-  deleted, rebuilt or stopped or their person removed (after the workspaces' `on_removing`,
-  `on_rebuilding`, `on_stopping` and `on_person_deleting`; a request the forwarding server
-  refuses ends its session as `workspace_stopped` for a workspace stopped or being stopped, and
-  as `workspace_gone` otherwise), and for a newer one of their person's. A session's
+  deleted, rebuilt, stopped or paused or their person removed (after the workspaces'
+  `on_removing`, `on_rebuilding`, `on_stopping`, `on_pausing` and `on_person_deleting`; a request
+  the forwarding server refuses ends its session as `workspace_stopped` for a workspace stopped or
+  being stopped, `workspace_paused` for one paused or being paused, and as `workspace_gone`
+  otherwise), and for a newer one of their person's. A session's
   end (`_end_session`) closes its WebSockets and cancels its exchanges under way, which closes
   their browsers' connections, an answer still streaming among them; an exchange reads the
   session's end, and the setting, again after anything it awaits (`_gone`), so an upgrade the

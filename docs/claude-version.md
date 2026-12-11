@@ -29,7 +29,8 @@ Claude Code's own self-update is turned off wherever Claude runs
 
 A server starts on the approved version and keeps it until it is stopped and
 started again: a person's own stop and start, a resume, a stop and start of its
-whole workspace, or the restore after the machine restarts. Approving another version restarts nothing and cuts no running
+whole workspace, or the restore after the machine restarts. Pausing and resuming its workspace
+is not a stop: the server keeps its version through it. Approving another version restarts nothing and cuts no running
 session: the server's process and the sessions it starts keep the version the
 server started with. The one exception is a command `claude` typed by hand, in a
 session's terminal or in a workspace's **Terminal** tab, which follows the store's
@@ -42,7 +43,8 @@ rcman removes a version from the store by itself only when it is neither the
 approved nor the previous version, nor the one `current` names, and no running server
 uses it (`backend/rcman/claude_versions.py`); rcman removes such versions
 after a roll-out, after a version is marked as failed, when servers stop and
-when it starts. A server whose state rcman cannot read counts as running.
+when it starts. A server whose state rcman cannot read counts as running, and so does a paused
+workspace's, here and on the versions page.
 `rcman-admin` removes none. A version marked as failed is never the previous
 version, so it leaves the store like any other once nothing else keeps it; its
 mark stays. The previous version, too, can be one that is not in the store: one

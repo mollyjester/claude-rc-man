@@ -23,8 +23,8 @@ left. A workspace whose server is running, waiting for your answer, has a
 problem or is not running carries a dot before its name, whose shape and colour
 say which, and pointing at a dot names it. A workspace with no server carries
 none, except that one that failed to be made, or whose server rcman could not
-read, carries the problem dot, and a stopped one the not-running dot; one whose container a
-rebuild is making again, or that is being stopped or started, carries none:
+read, carries the problem dot, and a stopped or paused one the not-running dot; one whose
+container a rebuild is making again, or that is being stopped, started or paused, carries none:
 
 | Dot | Shape |
 |---|---|
@@ -34,8 +34,8 @@ rebuild is making again, or that is being stopped or started, carries none:
 | Not running | hollow square |
 
 A workspace that is not ready says so beside its name: **Being made**,
-**Failed**, **Being deleted** or **Stopped**, and one being stopped or started says
-**Stopping** or **Starting**.
+**Failed**, **Being deleted**, **Stopped** or **Paused**, and one being stopped, started or
+paused says **Stopping**, **Starting** or **Pausing**.
 
 Under each workspace's name, in small grey letters, is its device name, such as
 `rcman-ws-12`: the name claude.ai/code and the Claude app give its server, in
@@ -93,7 +93,7 @@ selected before.
 The panel's head shows the workspace's name and its state, and, for a workspace
 cloned from GitHub, the repository, owner first, as a link that opens its page
 on GitHub in a new tab, whatever state the workspace is in. The panel of a
-workspace that is ready or stopped has three tabs, **Overview**, shown first,
+workspace that is ready, stopped or paused has three tabs, **Overview**, shown first,
 **Terminal** (see [The terminal](#the-terminal)) and **Files** (see [Files](#files)); the
 arrow keys move between them. The tab you chose is part of the page's address, as the
 workspace is, and so is the folder **Files** shows.
@@ -101,7 +101,8 @@ workspace is, and so is the folder **Files** shows.
 server, or **Start** when it has none, and says why instead if rcman could not
 read the server, or that its container is being made again during a rebuild;
 below it **Container**, which says what the workspace's container is made from and
-offers **Rebuild** (see [The Container card and rebuilding](#the-container-card-and-rebuilding))
+offers **Rebuild** (see [The Container card and rebuilding](#the-container-card-and-rebuilding)),
+**Pause workspace** (see [Pausing and resuming a workspace](#pausing-and-resuming-a-workspace))
 and **Stop workspace** (see [Stopping and starting a workspace](#stopping-and-starting-a-workspace));
 then, while an administrator has turned port forwarding on, **Ports**, the ports you
 can open in your browser (see [Ports](#ports)); and last **Changes**, for the git
@@ -192,7 +193,7 @@ of the shapes above.
   it.
 - It ends when you close or reload the page, select another workspace or go to
   another page; when the shell exits, as `exit` does, and the tab says with what
-  exit code; when the workspace is deleted or stopped; when a rebuild makes its container
+  exit code; when the workspace is deleted, stopped or paused; when a rebuild makes its container
   again, after which **Reconnect** opens a shell in the new one once the rebuild is
   done; when you sign out of rcman, which
   ends your terminals in every browser; when an administrator removes you from
@@ -251,8 +252,8 @@ Dockerfile it builds from, differs from the one the container was made from, the
 the file has changed and **Rebuild** stands out; otherwise **Rebuild** is offered plainly, to
 make the container again anyway, as from a newer image of the same name. **Rebuild** is not
 offered for an empty workspace, which has no repository to rebuild from, while rcman is being
-upgraded, nor at other times rcman would refuse it, such as while rcman is starting or while the
-workspace's container is not there.
+upgraded, nor at other times rcman would refuse it, such as while rcman is starting, while the
+workspace is paused or while its container is not there.
 
 **Rebuild** asks first, and says what happens. The image is pulled or built while everything
 in the workspace keeps running; only then is its server stopped, its container made again and
@@ -317,6 +318,42 @@ as at **Start**, and cannot be stopped or rebuilt again. Once it has started it 
 and its server starts again if it was running when it was stopped, whatever comes of the
 rebuild, even one rcman refuses. Its trash button deletes it as any other.
 
+### Pausing and resuming a workspace
+
+**Pause workspace**, in the **Container** card of a ready workspace, freezes every process in
+the workspace where it is, its server and the containers running inside it among them, until
+it is resumed. It pauses it at once, without asking. A paused workspace uses no CPU, but keeps
+the memory it holds, which still counts against its limits (see [Limits](users.md#limits)):
+to free memory, stop it instead. What is ended and what is kept:
+
+- It ends the terminal's shell and the downloads and uploads under way (see [Files](#files)),
+  and closes its forwarded ports until it is resumed.
+- Nothing else is ended. Its server is not stopped: it is frozen with its sessions, which do
+  not answer in claude.ai/code meanwhile. Every other process, those started with `nohup` or
+  `setsid` and Docker's containers too, stops where it is, with what it holds in memory.
+
+While it pauses, the button says **Pausing…** and waits. If the container is not paused, the
+workspace keeps running and the page says so. A paused workspace says **Paused** beside its name,
+and stays paused through restarts and upgrades of rcman. Its **Claude server** and **Ports**
+cards and its **Terminal** and **Files** tabs say it is paused, and it has no **Changes** card.
+**Rebuild** is not offered while it is paused.
+
+**Resume workspace**, the paused workspace's main button, lets everything in it carry on from
+where it was, its server and its sessions among them. The button says **Resuming…** and waits.
+If the container does not carry on, the workspace stays paused and the page says so. While rcman
+would refuse it, as while rcman is starting, **Resume workspace** is not offered and the panel
+says it cannot be resumed just now. It is not a server's **Resume** (see
+[Stopping and resuming](#stopping-and-resuming)), which starts a stopped server again. After a
+long pause, Claude may have to reconnect to claude.ai once it is resumed, as after the machine
+lost its network connection, and the **Claude server** card shows what came of it.
+
+**Stop workspace** is offered on a paused workspace too: it resumes it first, and then stops it
+as [Stopping and starting a workspace](#stopping-and-starting-a-workspace) says. If it cannot
+be resumed, it is not stopped: it stays paused, and the page says it could not be resumed. Its trash
+button deletes it as any other, resuming it first where it can. A restart of the machine ends
+what was frozen in it: the workspace comes back **Stopped**, and **Start workspace** brings it
+back as from a Stop, its server starting again if it was running when it was paused.
+
 ### Ports
 
 A port that the repository's `devcontainer.json` lists in `forwardPorts` can be opened in your
@@ -329,8 +366,8 @@ does not open, open it from the workspace's page. Only you can open it, not even
 administrator; the first time, and again once your session on the port has ended or rcman has
 restarted, rcman checks who you are on the way. A workspace that forwards no port says so, naming
 `forwardPorts`. While a rebuild makes the container again, the card says the ports can be opened
-once that is done, and while the workspace is stopped, being stopped or being started, it says
-so instead of listing them. Stopping the workspace's Claude server does not close its ports: they follow
+once that is done, and while the workspace is stopped or paused, or being stopped, started or
+paused, it says so instead of listing them. Stopping the workspace's Claude server does not close its ports: they follow
 the container.
 
 What runs on the port must listen on `127.0.0.1` or `0.0.0.0` in the workspace, not on IPv6
@@ -352,8 +389,9 @@ page's address. Each row gives the size of a file and how long ago it changed, a
 button, named after it. **Upload**, at the path's side, chooses files to upload into the folder
 shown; files dragged from your computer onto the folder do the same, while the folder outlined
 says where they go. A file's name in the **Changes** card of **Overview** opens its folder here,
-its row marked; a deleted file's name is not a link. While the workspace is stopped, starting,
-being stopped or having its container made again, the tab says so in place of the files.
+its row marked; a deleted file's name is not a link. While the workspace is stopped or paused,
+starting, being stopped or paused, or having its container made again, the tab says so in place
+of the files.
 
 - What is shown. Every folder and file from the top of the workspace's files down, the work
   folder among them, but for the folders rcman keeps at the top: Claude's settings (`claude`),
@@ -386,7 +424,7 @@ being stopped or having its container made again, the tab says so in place of th
 - Limits. Each person, and everyone together, may have only a few downloads and uploads under
   way at once (`TRANSFERS_PER_PERSON` and `TRANSFERS_IN_ALL` in `backend/rcman/transfers.py`), and
   one that moves nothing for `TRANSFER_IDLE_SECONDS` there is ended.
-- Stopping. A Stop, a Rebuild or a deletion ends the workspace's downloads and uploads first:
+- Stopping. A Stop, a Pause, a Rebuild or a deletion ends the workspace's downloads and uploads first:
   a download under way fails in the browser, and an upload under way is refused, its unfinished
   file removed.
 
@@ -580,7 +618,7 @@ question says so rather than that nothing would be lost. Confirming with
 workspace was deleted; when it was the one selected, no workspace is selected,
 and otherwise the selection stays as it was.
 
-A workspace that is ready, stopped or failed can be deleted, a workspace being rebuilt among them, and so
+A workspace that is ready, stopped, paused or failed can be deleted, a workspace being rebuilt among them, and so
 can one being made from a GitHub repository. For any other, such as one being made empty or one
 already being deleted, the trash button says why it cannot be deleted now, and
 deletes nothing.
@@ -602,11 +640,12 @@ while a workspace is being rebuilt, the rebuild is settled when it starts, and t
   sessions, and they all work in the same workspace.
 - A workspace is yours alone: no one else can see it, reach it or act on its
   server. Administrators can see your workspaces and the states of their
-  servers, can stop one, from **Everyone's workspaces**, and can limit what one uses (see
-  [Limits](users.md#limits)); only you can start it again, or act on its server.
+  servers, can pause, resume or stop one, from **Everyone's workspaces**, and can limit what one
+  uses (see [Limits](users.md#limits)); only you can start it again, or act on its server.
 - Servers keep running when you close your browser, and while rcman restarts or
   is upgraded. When the machine restarts, rcman brings your workspaces back, but for those that
-  were stopped, and starts again each server that was running. A workspace rcman brings back
+  were stopped or paused, which come back stopped, and starts again each server that was
+  running. A workspace rcman brings back
   says it is starting, as at **Start**, until its `postStartCommand` has run: its server,
   terminal and files wait until then, and its ports are not shown. A rebuild you ask for stops
   the workspace's server while its container is made again, and starts it again afterwards.
@@ -704,10 +743,13 @@ sidebar, lists each person in rcman, by address, in a card of their own, with
 their workspaces: the name, the device name, the state — the workspace's while
 it is not ready, and otherwise its server's, or that it has none — the
 session's name, as each person's own Workspaces page shows them, and the Claude
-Code version a running server runs. Its one button is **Stop workspace**, on a workspace that
-may be stopped now: it stops it at once, as the person's own does, and says **Stopping…** while it
-runs (see [Stopping and starting a workspace](#stopping-and-starting-a-workspace)). Only the
-person a workspace belongs to can start it again or act on it otherwise. A workspace whose
+Code version a running or paused server runs. Its buttons are **Pause workspace** and **Stop
+workspace** on a ready workspace, and **Resume workspace** and **Stop workspace** on a paused one,
+each where it may be done now: each acts at once, as the person's own does, and says
+**Pausing…**, **Resuming…** or **Stopping…** while it runs (see
+[Stopping and starting a workspace](#stopping-and-starting-a-workspace) and
+[Pausing and resuming a workspace](#pausing-and-resuming-a-workspace)). Only the person a
+workspace belongs to can start it again or act on it otherwise. A workspace whose
 server rcman could not read is shown with the reason, and everything else is listed as usual.
 
 While anyone's server is on a screen rcman does not recognise, administrators

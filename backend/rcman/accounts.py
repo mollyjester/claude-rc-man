@@ -272,8 +272,12 @@ class Accounts:
 
     def sign_out(self, person: people.Person, keep_sessions: bool) -> dict:
         """Sign out of Claude. Keeping sessions, a sign-out waits for the person's last
-        running server to stop, and no server starts meanwhile; otherwise their running
-        servers are stopped and it is done at once."""
+        running server to stop, a paused workspace's among them, and no server starts meanwhile;
+        otherwise their paused workspaces with a server are resumed, before their lock is taken
+        (``Workspaces.resume_paused``), and their running servers are stopped, and it is done at
+        once."""
+        if not keep_sessions:
+            self.workspaces.resume_paused(person.id)
         with self.lock(person.id):
             self._end(self._sign_ins.pop(person.id, None))
             if not keep_sessions:

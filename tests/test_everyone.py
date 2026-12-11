@@ -38,6 +38,9 @@ def test_every_person_is_listed_with_their_workspaces_devices_and_servers(app, c
         "claude_version",
         "stoppable",
         "stopping",
+        "pausable",
+        "resumable",
+        "pausing",
     }  # nothing more of it: not its source, its log or its error
     assert set(shown["server"]) == set(everyone.SERVER_FIELDS)
     assert "screen" not in str(shown) and "environment_url" not in str(shown)

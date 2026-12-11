@@ -51,6 +51,9 @@ describe("the dot a workspace carries", () => {
     startable: false,
     stopping: false,
     starting: false,
+    pausable: false,
+    resumable: false,
+    pausing: false,
     ...extra,
   });
   const server = (state: string) => ({

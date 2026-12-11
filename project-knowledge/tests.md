@@ -67,6 +67,20 @@ tests' engine. Its case of `port_argv` reaches a listener
 the workspace's `python3` runs, so the runtime's image needs python3, as the default image and
 the host have it.
 
+The host runtime pauses nothing; `tests/conftest.py`'s `pausable(runtime, monkeypatch)`, called
+partway through a test as `recorded_steps` is, and before it where both are, makes it pausable for
+the rest of the test, as Podman is: `pause` marks the workspace's folder (`PAUSED_MARK`) and
+`unpause` takes the mark away, `paused` reads it, `running` is false while it is there, as
+Podman says of a paused container, and `exec`, `channel` and `stream` fail (`RuntimeFailed`), as a
+new exec in a paused container does, and so do `stop` and `start`, which Podman refuses for a
+paused container, so that a path that reaches a paused workspace fails loudly rather than
+freezing. It moves no time and waits for nothing. `recorded_steps` records `pause`
+and `unpause` beside `stop_daemons`, `stop` and `discard`. Pausing, resuming, a Stop and a
+deletion of a paused workspace and the restore of one are `tests/test_workspaces.py`'s on it, a
+sign-out not keeping sessions `tests/test_accounts.py`'s; Podman's own verbs are one argv check
+in `tests/test_runtime.py`, and no test pauses a container of real Podman: the tests' engine has
+no cgroups to freeze.
+
 The forwarding server, the hand-off and the ports the workspaces' listing gives
 (`backend/rcman/forward.py`, `routers/forward.py`, `routers/workspaces.py`) are
 `tests/test_forward.py`'s, the ask telling which hosts were marked as wanted, on the host

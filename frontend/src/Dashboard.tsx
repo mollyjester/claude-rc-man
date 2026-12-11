@@ -29,13 +29,14 @@ import {
   powering,
   REBUILDING,
   ServerCard,
+  STOPPED,
   StatusDot,
   type Workspace,
   WorkspaceStateBadge,
 } from "./Servers";
-import { StopWorkspace } from "./StopWorkspace";
 import { Terminal, TerminalNotice } from "./Terminal";
 import { usePopup } from "./usePopup";
+import { WorkspacePower } from "./WorkspacePower";
 import { failureSentence } from "./workspaceError";
 
 // Where a workspace's panel is: the Workspaces page, with the workspace in the address.
@@ -44,11 +45,12 @@ const workspaceLink = (id: number | null) => ({
   search: id === null ? "" : `?workspace=${id}`,
 });
 
-// Whether a workspace can be deleted now, as the server allows it: one that is ready, stopped or
-// failed, and one being made from a clone, whose delete cancels the clone; or else why not.
+// Whether a workspace can be deleted now, as the server allows it: one that is ready, stopped,
+// paused or failed, and one being made from a clone, whose delete cancels the clone; or else why
+// not.
 function whyNotDeletable(workspace: Workspace): string | null {
   const { state } = workspace;
-  if (state === "ready" || state === "halted" || state === "failed") return null;
+  if (["ready", "halted", "paused", "failed"].includes(state)) return null;
   if (state === "creating") return workspace.source === null ? m.cannotDeleteCreating : null;
   if (state === "deleting") return m.cannotDeleteDeleting;
   return m.cannotDeleteState(m.workspaceStates[state] ?? state);
@@ -970,10 +972,10 @@ function useDevcontainerChanged(workspace: number, pollMs: number): boolean | nu
   return changed;
 }
 
-// The Container card of a ready or stopped workspace's Overview: what its container is made from,
-// whether its devcontainer.json changed since, Rebuild and Stop workspace, and how a rebuild goes
-// or why the last one did not finish. Once the workspace is stopped, focus goes to
-// `stoppedFocus`, since Stop workspace goes.
+// The Container card of a ready, stopped or paused workspace's Overview: what its container is
+// made from, whether its devcontainer.json changed since, Rebuild, Pause workspace and Stop
+// workspace, and how a rebuild goes or why the last one did not finish. Once the workspace is
+// stopped or paused, focus goes to `stoppedFocus`, since the button pressed goes.
 function ContainerCard({
   workspace,
   upgrading,
@@ -1017,12 +1019,22 @@ function ContainerCard({
           onStarted={onUpdated}
           onFailed={onChange}
         />
-        <StopWorkspace<Workspace>
+        <WorkspacePower<Workspace>
+          verb="pause"
           workspace={workspace}
-          stoppable={workspace.stoppable === true}
-          stopping={workspace.stopping === true}
+          offered={workspace.pausable === true}
+          underway={workspace.pausing === true}
           focusAfter={stoppedFocus}
-          onStopped={onUpdated}
+          onDone={onUpdated}
+          onFailed={onChange}
+        />
+        <WorkspacePower<Workspace>
+          verb="stop"
+          workspace={workspace}
+          offered={workspace.stoppable === true}
+          underway={workspace.stopping === true}
+          focusAfter={stoppedFocus}
+          onDone={onUpdated}
           onFailed={onChange}
         />
       </div>
@@ -1272,22 +1284,65 @@ function Stopped({
   );
 }
 
-// What the panel says of a workspace stopped or being started, in one status region that stays
-// while it is either, so that the change from stopped to starting is announced. A stopped
-// workspace whose last start failed says why in Stopped instead.
+// What a paused workspace's panel leads with, under the panel's status (`PowerStatus`): Resume
+// workspace, its one primary action, offered where the server says it may be resumed
+// (`resumable`), or else why not, a refusal it showed kept; and nothing while it is being stopped.
+// Whether the button holds focus is kept in `focused`, which the panel reads once it goes with
+// this block.
+function Paused({
+  workspace,
+  focused,
+  focusAfter,
+  onUpdated,
+  onFailed,
+}: {
+  workspace: Workspace;
+  focused: RefObject<boolean>;
+  focusAfter: RefObject<HTMLElement | null>;
+  onUpdated: (workspace: Workspace) => void;
+  onFailed: () => void;
+}) {
+  // being stopped, it will not be resumed: the status region says it is being stopped
+  if (workspace.stopping) return null;
+  return (
+    <>
+      {!workspace.resumable && <p className="muted">{m.resumeNotNow}</p>}
+      {/* kept while Resume is not offered, so that a refusal it showed stays */}
+      <div className="actions">
+        <WorkspacePower<Workspace>
+          verb="resume"
+          workspace={workspace}
+          offered={workspace.resumable === true}
+          underway={false}
+          primary
+          focusAfter={focusAfter}
+          focused={focused}
+          onDone={onUpdated}
+          onFailed={onFailed}
+        />
+      </div>
+    </>
+  );
+}
+
+// What the panel says of a workspace stopped, being started, paused, being paused or, paused, being
+// stopped, in one status region that stays while it is any of them, so that the change between
+// them is announced. A stopped workspace whose last start failed says why in Stopped instead.
 function PowerStatus({ workspace }: { workspace: Workspace }) {
   const starting = workspace.state === "ready" && workspace.starting === true;
+  const pausing = workspace.state === "ready" && workspace.pausing === true;
+  const paused = workspace.state === "paused";
   const halted = workspace.state === "halted" && !workspace.error;
+  let said: string | null = null;
+  if (starting) said = m.workspaceStarting;
+  else if (pausing) said = m.workspacePausing;
+  else if (paused) said = workspace.stopping ? m.workspaceStopping : m.workspacePaused;
+  else if (halted) said = m.workspaceHalted;
   return (
     <div role="status">
-      {starting && (
+      {said && (
         <MessageBar kind="info">
-          <p>{m.workspaceStarting}</p>
-        </MessageBar>
-      )}
-      {halted && (
-        <MessageBar kind="info">
-          <p>{m.workspaceHalted}</p>
+          <p>{said}</p>
         </MessageBar>
       )}
     </div>
@@ -1320,12 +1375,14 @@ function WorkspacePanel({
   const [tab, chooseTab] = useTab();
   const ready = workspace.state === "ready";
   const halted = workspace.state === "halted";
+  const paused = workspace.state === "paused";
   const starting = ready && workspace.starting === true;
-  // A stopped workspace keeps its tabs, each saying it is stopped where it would show the
-  // workspace's own.
-  const tabbed = ready || halted;
-  // Where a terminal can be had: not while the workspace is stopped or starting. One open while
-  // it is being stopped stays, to say what closed it, until the workspace is stopped.
+  const pausing = ready && workspace.pausing === true;
+  // A stopped or paused workspace keeps its tabs, each saying it is stopped or paused where it
+  // would show the workspace's own.
+  const tabbed = ready || halted || paused;
+  // Where a terminal can be had: not while the workspace is stopped, paused or starting. One open
+  // while it is being stopped or paused stays, to say what closed it, until the workspace is.
   const reachable = ready && !starting;
   // The terminal is opened when its tab is first shown, and kept from then on while it can be
   // had; once it cannot, it is let go, so that none opens unasked when it can again.
@@ -1354,8 +1411,9 @@ function WorkspacePanel({
   // A failed workspace's steps are its last rebuild's where it had one, else its making's.
   const steps = workspace.state === "failed" ? (rebuild.log ?? workspace.log) : workspace.log;
   const title = useRef<HTMLHeadingElement>(null);
-  // Start workspace goes once the workspace is up: focus it held goes to the panel's heading.
-  const leading = halted || starting;
+  // Start workspace or Resume workspace goes once the workspace is up: focus it held goes to the
+  // panel's heading.
+  const leading = halted || starting || paused || pausing;
   const startFocused = useRef(false);
   useEffect(() => {
     if (leading || !startFocused.current) return;
@@ -1425,11 +1483,20 @@ function WorkspacePanel({
         </div>
       )}
       {leading && <PowerStatus workspace={workspace} />}
-      {leading && (
+      {(halted || starting) && (
         <Stopped
           workspace={workspace}
           upgrading={upgrading}
           focused={startFocused}
+          onUpdated={onUpdated}
+          onFailed={onChange}
+        />
+      )}
+      {paused && (
+        <Paused
+          workspace={workspace}
+          focused={startFocused}
+          focusAfter={title}
           onUpdated={onUpdated}
           onFailed={onChange}
         />
@@ -1493,7 +1560,7 @@ function WorkspacePanel({
             )}
             {!reachable && (
               <TerminalNotice
-                said={m.terminalPower[starting ? "workspace_starting" : "workspace_stopped"]}
+                said={m.terminalPower[starting ? "workspace_starting" : (power ?? STOPPED)]}
               />
             )}
           </TabPanel>
