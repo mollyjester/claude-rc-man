@@ -41,6 +41,7 @@ KNOWN_ADMIN_ROUTES = {
     ("GET", "/api/monitor"),
     ("GET", "/api/monitor/settings"),
     ("PUT", "/api/monitor/settings"),
+    ("GET", "/api/monitor/history"),
     ("GET", "/api/forwarding/settings"),
     ("PUT", "/api/forwarding/settings"),
     ("GET", "/api/microsoft/settings"),

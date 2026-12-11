@@ -3,6 +3,7 @@
 runtime, what a round may cost on the Podman runtime, and its loops."""
 
 import asyncio
+import datetime as dt
 import json
 import subprocess
 import threading
@@ -184,9 +185,17 @@ def clock():
     return Clock()
 
 
+# The wall time a monitor's round is stamped with: a fixed day, moved on by the test's clock.
+BASE = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+
+
+def stamped(clock: Clock):
+    return lambda: (BASE + dt.timedelta(seconds=clock.now)).isoformat(timespec="seconds")
+
+
 @pytest.fixture
 def made(settings, runtime, clock):
-    return Monitor(runtime, settings.database, clock=clock, now=lambda: f"t{clock.now}")
+    return Monitor(runtime, settings.database, clock=clock, now=stamped(clock))
 
 
 def plant_usage(runtime, unit: str, nsec: int, memory: int = 1000, tasks: int = 3) -> None:
@@ -232,6 +241,58 @@ def test_a_usage_round_reads_the_host(made, clock, settings, runtime, proc):
     (proc / "stat").write_text(LATER)
     made.usage_round()
     assert made.snapshot()["host"]["cpu_percent"] == 120.0
+    # each round stored a sample, its CPU a percent of the whole machine: 120 of 2 cores' 200
+    points = made.history("live")["points"]
+    assert [(p["cpu_percent"], p["cpu_peak_percent"]) for p in points] == [
+        (None, None),
+        (60.0, 60.0),
+    ]
+    assert points[1]["at"] == made.snapshot()["usage"]["collected_at"]
+    assert points[1]["memory_used_bytes"] == points[1]["memory_peak_bytes"] == 10000 * 1024
+
+
+DAY = 24 * 3600
+
+
+def test_history_keeps_thirty_days_thinned_for_the_long_spans(made, clock, settings):
+    clock.now = 40 * DAY  # midnight: on the edge of every group and bucket
+    now = int((BASE + dt.timedelta(seconds=clock.now)).timestamp())
+    samples = [
+        (now - 31 * DAY, 99.0, 9000, 99999),  # older than the buckets keep
+        (now - 3 * DAY + 60, 10.0, 1000, 8000),  # one bucket, one 30d group: kept only there
+        (now - 3 * DAY + 120, 30.0, 3000, 8000),
+        (now - 3000, 40.0, 4000, 8000),  # the last hour, with a gap before the last
+        (now - 2940, 50.0, 5000, 8000),
+        (now - 600, 60.0, 6000, 8000),
+    ]
+    con = db.connect(settings.database)
+    try:
+        for sample in samples:
+            monitor.store_sample(con, *sample)
+        counted = [
+            con.execute(f"select count(*) from {table}").fetchone()[0]
+            for table in ("monitor_host_samples", "monitor_host_buckets")
+        ]
+    finally:
+        con.close()
+    assert counted == [3, 3]  # raw for 24 hours; buckets for 30 days
+    month = made.history("30d")
+    assert (month["span"], month["step_seconds"]) == ("30d", 7200)
+    assert month["memory_total_bytes"] == 8000  # the largest of the span's, the old one's gone
+    old, gap, recent = month["points"]
+    assert old == {
+        "at": dt.datetime.fromtimestamp(now - 3 * DAY, dt.UTC).isoformat(timespec="seconds"),
+        "cpu_percent": 20.0,
+        "cpu_peak_percent": 30.0,
+        "memory_used_bytes": 2000,
+        "memory_peak_bytes": 3000,
+    }
+    assert set(gap.values()) - {gap["at"]} == {None}
+    assert (recent["cpu_percent"], recent["cpu_peak_percent"]) == (50.0, 60.0)
+    assert (recent["memory_used_bytes"], recent["memory_peak_bytes"]) == (5000, 6000)
+    hour = made.history("1h")["points"]  # the raw samples, as they are
+    assert [p["cpu_percent"] for p in hour] == [40.0, 50.0, None, 60.0]
+    assert [p["memory_peak_bytes"] for p in hour] == [4000, 5000, None, 6000]
 
 
 def test_a_usage_round_reads_each_persons_slice_and_each_workspaces_in_one_call(
@@ -457,9 +518,8 @@ def podman_runtime(tmp_path, kind) -> rt.PodmanRuntime:
 
 def podman_monitor(tmp_path, settings, kind=rt.PodmanRuntime) -> Monitor:
     clock = Clock()
-    return Monitor(
-        podman_runtime(tmp_path, kind), settings.database, clock=clock, now=lambda: f"t{clock.now}"
-    )
+    runtime = podman_runtime(tmp_path, kind)
+    return Monitor(runtime, settings.database, clock=clock, now=stamped(clock))
 
 
 @pytest.fixture

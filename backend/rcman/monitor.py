@@ -18,7 +18,13 @@ kept in the table ``monitor_settings``, the defaults ``DEFAULTS`` where no row i
   keeps the figures of the last that did not, with their time.
 
 Each figure that is not known is None, never 0. CPU is a percent of one core, the average since
-the round before. Each round is stamped with the generation of the settings it ran under, and
+the round before.
+
+A usage round with the host on stores the host's CPU, as a percent of the whole machine, and its
+memory (``store_sample``): as they are for ``RAW_SECONDS``, and in buckets of ``BUCKET_SECONDS``
+for ``HISTORY_SECONDS``, each tier pruned as it is written. ``Monitor.history`` reads a span of
+``SPANS`` from one tier, thinned into groups of each one's average and peak
+(``read_history``). Each round is stamped with the generation of the settings it ran under, and
 what it read of a scope that is off by the time it ends is dropped. A round's failure is logged
 only when it starts, changes or ends (``log``).
 
@@ -47,7 +53,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StrictBool, StrictInt
 
@@ -532,6 +538,193 @@ def storage_figures(
     }
 
 
+# --- the host's history -----------------------------------------------------------------
+
+# How long the raw samples are kept, the width of a bucket, and how long buckets are kept.
+RAW_SECONDS = 24 * 3600
+BUCKET_SECONDS = 600
+HISTORY_SECONDS = 30 * 24 * 3600
+HOUR_SECONDS = 3600
+
+
+@dataclass(frozen=True)
+class HistorySpan:
+    """A span the History card charts: how far back it reaches, whether it reads the raw
+    samples or the buckets, and the width of the groups it is thinned into, 0 for none."""
+
+    seconds: int
+    raw: bool
+    group_seconds: int
+
+
+SPANS = {
+    "live": HistorySpan(HOUR_SECONDS, True, 0),
+    "1h": HistorySpan(HOUR_SECONDS, True, 0),
+    "12h": HistorySpan(12 * 3600, True, 120),
+    "24h": HistorySpan(RAW_SECONDS, True, 240),
+    "1w": HistorySpan(7 * 24 * 3600, False, 1800),
+    "30d": HistorySpan(HISTORY_SECONDS, False, 7200),
+}
+Span = Literal[tuple(SPANS)]
+
+
+def machine_cpu(host: dict) -> float | None:
+    """The host's CPU as a percent of the whole machine, every core counted, from the round's
+    percent of one core; None where it is not known."""
+    if host["cpu_percent"] is None or not host["cpus"]:
+        return None
+    return round(host["cpu_percent"] / host["cpus"], 1)
+
+
+def store_sample(
+    con: sqlite3.Connection,
+    at: int,
+    cpu_percent: float | None,
+    memory_used_bytes: int | None,
+    memory_total_bytes: int | None,
+) -> None:
+    """Store a sample of the host, ``at`` seconds since the epoch, its CPU a percent of the
+    whole machine: as it is, and in its bucket's sums and peaks. What is older than each tier
+    keeps is pruned in the same transaction."""
+    start = at - at % BUCKET_SECONDS
+    with con:
+        con.execute(
+            "insert into monitor_host_samples (at, cpu_percent, memory_used_bytes, "
+            "memory_total_bytes) values (?, ?, ?, ?)",
+            (at, cpu_percent, memory_used_bytes, memory_total_bytes),
+        )
+        con.execute(
+            "insert into monitor_host_buckets (start, cpu_sum, cpu_count, cpu_peak, "
+            "memory_used_sum, memory_used_count, memory_used_peak, memory_total_bytes) "
+            "values (?, ?, ?, ?, ?, ?, ?, ?) on conflict (start) do update set "
+            "cpu_sum = cpu_sum + excluded.cpu_sum, "
+            "cpu_count = cpu_count + excluded.cpu_count, "
+            f"cpu_peak = {_larger('cpu_peak')}, "
+            "memory_used_sum = memory_used_sum + excluded.memory_used_sum, "
+            "memory_used_count = memory_used_count + excluded.memory_used_count, "
+            f"memory_used_peak = {_larger('memory_used_peak')}, "
+            f"memory_total_bytes = {_larger('memory_total_bytes')}",
+            (
+                start,
+                cpu_percent or 0.0,
+                int(cpu_percent is not None),
+                cpu_percent,
+                memory_used_bytes or 0,
+                int(memory_used_bytes is not None),
+                memory_used_bytes,
+                memory_total_bytes,
+            ),
+        )
+        con.execute("delete from monitor_host_samples where at < ?", (at - RAW_SECONDS,))
+        con.execute("delete from monitor_host_buckets where start < ?", (at - HISTORY_SECONDS,))
+
+
+def _larger(column: str) -> str:
+    """The larger of a bucket's column and the sample's, either where the other is null: SQL,
+    for the column names of store_sample only."""
+    return f"max(coalesce({column}, excluded.{column}), coalesce(excluded.{column}, {column}))"
+
+
+@dataclass
+class _Group:
+    """The samples or buckets of one point: sums and counts of the figures known, and peaks."""
+
+    cpu_sum: float = 0.0
+    cpu_count: int = 0
+    cpu_peak: float | None = None
+    memory_sum: int = 0
+    memory_count: int = 0
+    memory_peak: int | None = None
+    memory_total: int | None = None
+
+    def add(self, row: sqlite3.Row) -> None:
+        self.cpu_sum += row["cpu_sum"]
+        self.cpu_count += row["cpu_count"]
+        self.memory_sum += row["memory_sum"]
+        self.memory_count += row["memory_count"]
+        self.cpu_peak = _max(self.cpu_peak, row["cpu_peak"])
+        self.memory_peak = _max(self.memory_peak, row["memory_peak"])
+        self.memory_total = _max(self.memory_total, row["memory_total"])
+
+    def point(self, at: int) -> dict:
+        return {
+            "at": _iso(at),
+            "cpu_percent": round(self.cpu_sum / self.cpu_count, 1) if self.cpu_count else None,
+            "cpu_peak_percent": self.cpu_peak,
+            "memory_used_bytes": (
+                round(self.memory_sum / self.memory_count) if self.memory_count else None
+            ),
+            "memory_peak_bytes": self.memory_peak,
+        }
+
+
+def _max(one, other):
+    """The larger of two figures, either where the other is None."""
+    if one is None or other is None:
+        return other if one is None else one
+    return max(one, other)
+
+
+def _iso(at: int) -> str:
+    return dt.datetime.fromtimestamp(at, dt.UTC).isoformat(timespec="seconds")
+
+
+# A tier's rows as a group reads them: a raw sample is a group of one.
+_RAW_ROWS = (
+    "select at, coalesce(cpu_percent, 0.0) as cpu_sum, cpu_percent is not null as cpu_count, "
+    "cpu_percent as cpu_peak, coalesce(memory_used_bytes, 0) as memory_sum, "
+    "memory_used_bytes is not null as memory_count, memory_used_bytes as memory_peak, "
+    "memory_total_bytes as memory_total from monitor_host_samples "
+    "where at >= ? and at <= ? order by at"
+)
+_BUCKET_ROWS = (
+    "select start as at, cpu_sum, cpu_count, cpu_peak, memory_used_sum as memory_sum, "
+    "memory_used_count as memory_count, memory_used_peak as memory_peak, memory_total_bytes "
+    "as memory_total from monitor_host_buckets where start >= ? and start <= ? order by start"
+)
+_GAP = {
+    "cpu_percent": None,
+    "cpu_peak_percent": None,
+    "memory_used_bytes": None,
+    "memory_peak_bytes": None,
+}
+
+
+def read_history(con: sqlite3.Connection, span: str, to: int, usage_interval_seconds: int) -> dict:
+    """The host's history over a span (``SPANS``) that ends ``to``, seconds since the epoch:
+    its points, each the average and the peak of its group's figures, in time order, with a
+    point of nulls wherever two are more than twice the step apart; the step is the span's
+    group width, or the usage interval for a span not thinned."""
+    chosen = SPANS[span]
+    width = chosen.group_seconds
+    since = to - chosen.seconds
+    if width:  # from the start of the first group, so that no point is before it
+        since -= since % width
+    rows = con.execute(_RAW_ROWS if chosen.raw else _BUCKET_ROWS, (since, to)).fetchall()
+    groups: dict[int, _Group] = {}
+    for row in rows:
+        key = row["at"] - row["at"] % width if width else row["at"]
+        groups.setdefault(key, _Group()).add(row)
+    step = width or usage_interval_seconds
+    gap = 2 * max(width, usage_interval_seconds)
+    points: list[dict] = []
+    before: int | None = None
+    for at, group in groups.items():
+        if before is not None and at - before > gap:
+            points.append({"at": _iso(before + (at - before) // 2), **_GAP})
+        points.append(group.point(at))
+        before = at
+    totals = [g.memory_total for g in groups.values() if g.memory_total is not None]
+    return {
+        "span": span,
+        "from": _iso(since),
+        "to": _iso(to),
+        "step_seconds": step,
+        "memory_total_bytes": max(totals) if totals else None,
+        "points": points,
+    }
+
+
 # --- the collector ----------------------------------------------------------------------
 
 # How long a loop waits after it failed outside its round before it tries again.
@@ -701,8 +894,9 @@ class Monitor:
         }, (stat, at)
 
     def usage_round(self) -> None:
-        """Read the host and the slices of the scopes that are on, and keep what was read. Nothing
-        is read with every scope off."""
+        """Read the host and the slices of the scopes that are on, and keep what was read, with
+        the host on storing its sample, all stamped with one time; a sample not stored fails the
+        round. Nothing is read with every scope off."""
         with self._lock:
             settings, generation = self._settings_now(), self.generation
         if not settings.usage_on or self.halted.is_set():
@@ -742,6 +936,12 @@ class Monitor:
                         reading, unit_cpu(self._units.get(unit), (reading, at))
                     )
                     units[unit] = (reading, at)
+            stamp = self.now()
+            if settings.host:
+                with self._lock:  # Host switched off meanwhile: no sample
+                    still = self._settings.host
+                if still:
+                    self._store(stamp, figures["host"])
         except Exception as error:  # noqa: BLE001 - kept, said once, and the next round tries
             self._failed("usage", error)
             return
@@ -751,7 +951,7 @@ class Monitor:
                 self._stat = stat
             if (settings.people or settings.containers) and (now.people or now.containers):
                 self._units = units
-            self._keep(self._usage, figures, generation)
+            self._keep(self._usage, figures, generation, stamp)
         self._succeeded("usage")
 
     def disk_round(self) -> None:
@@ -815,8 +1015,19 @@ class Monitor:
             self._failed("disk", error)
             return
         with self._lock:
-            self._keep(self._disk, figures, generation)
+            self._keep(self._disk, figures, generation, self.now())
         self._succeeded("disk")
+
+    def _store(self, stamp: str, host: dict) -> None:
+        """Store the host's sample of a usage round, at the round's time (``store_sample``)."""
+        at = int(dt.datetime.fromisoformat(stamp).timestamp())
+        con = db.connect(self.database)
+        try:
+            store_sample(
+                con, at, machine_cpu(host), host["memory_used_bytes"], host["memory_total_bytes"]
+            )
+        finally:
+            con.close()
 
     def _settings_now(self) -> MonitorSettings:
         """The settings, read from the database the first time; the lock is held."""
@@ -828,13 +1039,13 @@ class Monitor:
                 con.close()
         return self._settings
 
-    def _keep(self, state: _Round, figures: dict, generation: int) -> None:
-        """Keep a round's figures; the lock is held. Where the settings changed meanwhile, what
-        it read of a scope that is now off is dropped."""
+    def _keep(self, state: _Round, figures: dict, generation: int, stamp: str) -> None:
+        """Keep a round's figures, collected at ``stamp``; the lock is held. Where the settings
+        changed meanwhile, what it read of a scope that is now off is dropped."""
         if generation != self.generation:
             figures = {s: f for s, f in figures.items() if getattr(self._settings, s)}
         state.figures.update(figures)
-        state.collected_at = self.now()
+        state.collected_at = stamp
 
     def _failed(self, which: str, error: Exception, *, logged: bool = False) -> None:
         """Keep why a round failed, for the page; logged when it starts or changes, unless the
@@ -910,6 +1121,18 @@ class Monitor:
         else:
             answer["containers"] = None
         return answer
+
+    # --- the history ---
+
+    def history(self, span: str) -> dict:
+        """The host's history over a span of ``SPANS``, ending now (``read_history``)."""
+        to = int(dt.datetime.fromisoformat(self.now()).timestamp())
+        interval = self.settings().usage_interval_seconds
+        con = db.connect(self.database)
+        try:
+            return read_history(con, span, to, interval)
+        finally:
+            con.close()
 
     # --- the loops ---
 

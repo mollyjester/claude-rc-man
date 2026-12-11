@@ -28,7 +28,7 @@ the OpenAPI description it serves at `/api/openapi.json`, browsable at
 | `journal.py` | `install(log)`: sends a logger's events to standard error, one bare line each, which systemd sends to the journal |
 | `unrecognised.py` | The watch on every server rcman reads, which writes output rcman does not recognise to the journal (see [Output rcman does not recognise](#output-rcman-does-not-recognise)) |
 | `everyone.py` | Everyone's workspaces and servers, for administrators |
-| `monitor.py`, `routers/monitor.py` | What the host, rcman's own storage, each person and each workspace container use now, collected in two rounds, on their intervals or at once on a refresh, and the monitor's settings, for administrators (see [Monitor](#monitor)) |
+| `monitor.py`, `routers/monitor.py` | What the host, rcman's own storage, each person and each workspace container use now, collected in two rounds, on their intervals or at once on a refresh, the host's history, and the monitor's settings, for administrators (see [Monitor](#monitor)) |
 | `forwarding_settings.py`, `routers/forwarding_settings.py` | The settings of port forwarding, for administrators, and the hook that hears of forwarding being turned off (see [Port forwarding's settings](#port-forwardings-settings)) |
 | `sealing.py` | Sealing with `RCMAN_SECRET_KEY`: AES-256-GCM under a key HKDF derives for each use, the stored client secret's and the cookies', and payloads that name their `kind` and expiry (see [Microsoft sign-in](#microsoft-sign-in)) |
 | `microsoft_settings.py`, `routers/microsoft_settings.py` | The settings of Microsoft sign-in, for administrators: the store, the generation, the sealed client secret, and `GET` and `PUT /api/microsoft/settings` (see [Microsoft sign-in](#microsoft-sign-in)) |
@@ -822,7 +822,25 @@ are the monotonic clock, the wait between rounds and the wall time a round is st
   one that worked not again; a round that fails, in any part, keeps all the figures of the last
   one that did not, and its `collected_at`. Each round
   catches `Exception`, keeps its own `error`, and logs on `rcman.monitor` only when its failure
-  starts, changes or ends. An unknown figure is `None`, never 0.
+  starts, changes or ends. An unknown figure is `None`, never 0. A usage round takes its stamp
+  from `now` once, after its reads, and `_keep` makes it the round's `collected_at`.
+- **The history.** A usage round with the host on stores the host's sample at its stamp, inside
+  its `try`, so a sample not stored fails the round (`store_sample`): its CPU as a percent of the
+  whole machine (`machine_cpu`, the percent of one core over the cores, null where either is not
+  known), the memory in use and the total. One transaction writes it to `monitor_host_samples`,
+  kept for `RAW_SECONDS`, and upserts it into its bucket of `monitor_host_buckets`, one row per
+  `BUCKET_SECONDS` by its start, kept for `HISTORY_SECONDS`: the sums and counts of the figures
+  known, and the peaks, which the upsert keeps the larger of; what is older than each tier keeps
+  is pruned in the same transaction. A usage round stores no sample once Host is off, though it
+  was on when the round began. `Monitor.history(span)` (`read_history`) reads a span of `SPANS`
+  ending at `now`, each span's window, tier and group width (`HistorySpan`): a span with no group
+  width gives the raw samples as they are, the others thin their tier into groups by their
+  start, the window's start moved back to its group's, each group's average from its sums and
+  counts and its peaks the largest. A point of nulls is put between two points more than twice the
+  larger of the group width and the usage interval apart. Its answer is `span`, `from`, `to`, `step_seconds` (the group width, or
+  the usage interval for a span not thinned), `memory_total_bytes` (the span's largest, null
+  with no points) and `points`, each `at`, `cpu_percent`, `cpu_peak_percent`,
+  `memory_used_bytes` and `memory_peak_bytes`.
 - **The settings.** `MonitorSettings`: the two intervals, with their defaults and bounds
   (`Field(ge, le)` on a `StrictInt`), and the scopes `SCOPES` (`StrictBool`); every one is sent
   on a save. They are kept in the table `monitor_settings`, one row (`id = 1`) the first save
@@ -866,17 +884,21 @@ are the monotonic clock, the wait between rounds and the wall time a round is st
   `monitor.settings` with the settings as JSON. A value outside its bounds, or of the wrong
   type, is refused at its field. `POST /api/monitor/refresh` calls `Monitor.refresh` and answers
   202 `{"refreshing": true}`, audited as `monitor.refresh`; what the rounds read, or why they
-  failed, comes with the snapshot.
+  failed, comes with the snapshot. `GET /api/monitor/history?span=` is `Monitor.history`, its
+  `span` one of `SPANS`' keys (`Span`), refused at its field otherwise; it changes nothing and is
+  not audited.
 
 `tests/test_monitor.py` holds the readers to the recordings, the rounds on the host runtime, the
-loops on a clock and a wait of its own, and what a round costs: with `subprocess` stubbed on a
-`PodmanRuntime`, a usage round runs `systemctl` once and Podman never, a disk round one `system
-df --verbose`, one `container inspect` and, with `storage` on, one `system df --format json` and
-no `systemctl`; a planted runtime that asks `systemctl` once per slice fails it.
-`tests/test_monitor_routes.py` holds the routes: a save of the settings, the snapshot's shape,
-and a press of Refresh that runs the rounds at once. The pages that change the settings are
-**Service settings** ([the guide](../docs/service-settings.md#monitoring)), and the Monitor page
-itself for the two intervals ([the guide](../docs/monitor.md#its-settings)).
+loops on a clock and a wait of its own, the host's history (a round's samples stored, its CPU of
+the whole machine, and the tiers pruned, thinned and gapped for the long spans), and what a round
+costs: with `subprocess` stubbed on a `PodmanRuntime`, a usage round runs `systemctl` once and
+Podman never, a disk round one `system df --verbose`, one `container inspect` and, with `storage`
+on, one `system df --format json` and no `systemctl`; a planted runtime that asks `systemctl` once
+per slice fails it. `tests/test_monitor_routes.py` holds the routes: a save of the settings, the
+snapshot's and the history's shapes, and a press of Refresh that runs the rounds at once. The
+pages that change the settings are **Service settings**
+([the guide](../docs/service-settings.md#monitoring)), and the Monitor page itself for the two
+intervals ([the guide](../docs/monitor.md#its-settings)).
 
 ## Port forwarding's settings
 

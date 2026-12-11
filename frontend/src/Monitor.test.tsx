@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 
+import { formatBytes } from "./format";
 import { MONITOR_POLL_MS } from "./Monitor";
 import { m } from "./messages";
 import { ADMIN_USER, fakeApi, NOTHING_TO_ATTEND, type Reply, type Routes } from "./test/fakeApi";
@@ -117,12 +118,46 @@ const SETTINGS = {
   storage: true,
 };
 
+// What GET /api/monitor/history answers: an hour of the host, a gap in it, and a peak above
+// its average.
+const HISTORY = {
+  span: "live",
+  from: "2026-10-23T09:00:00+00:00",
+  to: "2026-10-23T10:00:00+00:00",
+  step_seconds: 60,
+  memory_total_bytes: 16_800_000_000,
+  points: [
+    {
+      at: "2026-10-23T09:00:00+00:00",
+      cpu_percent: 10,
+      cpu_peak_percent: 75,
+      memory_used_bytes: 5_000_000_000,
+      memory_peak_bytes: 5_000_000_000,
+    },
+    {
+      at: "2026-10-23T09:01:00+00:00",
+      cpu_percent: null,
+      cpu_peak_percent: null,
+      memory_used_bytes: null,
+      memory_peak_bytes: null,
+    },
+    {
+      at: "2026-10-23T09:02:00+00:00",
+      cpu_percent: 30,
+      cpu_peak_percent: 30,
+      memory_used_bytes: 6_200_000_000,
+      memory_peak_bytes: 7_000_000_000,
+    },
+  ],
+};
+
 function api(snapshot: Reply = SNAPSHOT, extra: Routes = {}) {
   return fakeApi({
     "GET /api/me": ADMIN_USER,
     "GET /api/attention": NOTHING_TO_ATTEND,
     "GET /api/monitor": snapshot,
     "GET /api/monitor/settings": { settings: SETTINGS },
+    "GET /api/monitor/history": HISTORY,
     ...extra,
   });
 }
@@ -219,6 +254,61 @@ test("the host card shows CPU, memory and each whole filesystem as bars, the Sto
   expect(read(fact(storage, m.monitorClaudeVersions))).toBe(m.monitorNotKnown);
   expect(read(fact(storage, m.monitorStorageTotal))).toBe(m.monitorNotKnown);
   expect(fact(storage, m.monitorImages)?.querySelector(".figure")).not.toBeNull();
+});
+
+test("the History panel, above Host, charts the host's CPU and memory over the span chosen, kept in the address, its times in local time", async () => {
+  let snapshot: Snapshot = SNAPSHOT;
+  const fake = api(() => snapshot);
+  vi.stubEnv("TZ", "Asia/Tokyo");
+  let rendered: ReturnType<typeof renderApp>;
+  let history: HTMLElement;
+  try {
+    rendered = renderApp(PATH);
+    history = await card(m.monitorHistory);
+    // the charts' names hold their summaries: the lowest and latest averages, the highest peak
+    await within(history).findByRole("img", {
+      name: m.monitorChartSummary(m.monitorCpuMachine, m.monitorSpans.live, "10%", "75%", "30%"),
+    });
+    // a time on the x axis, in the browser's zone: the span's start, 09:00 UTC
+    expect(within(history).getAllByText("18:00").length).toBeGreaterThan(0);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  // Live by default, left out of the address
+  const reads = () => fake.made("GET", "/api/monitor/history");
+  expect(reads()[0].query.get("span")).toBe("live");
+  expect(rendered.location().search).toBe("");
+  // above Host
+  const host = await card(m.monitorHost);
+  expect(history.compareDocumentPosition(host) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const memory = within(history).getByRole("img", {
+    name: m.monitorChartSummary(
+      m.monitorMemory,
+      m.monitorSpans.live,
+      formatBytes(5_000_000_000),
+      formatBytes(7_000_000_000),
+      formatBytes(6_200_000_000),
+    ),
+  });
+  expect(memory).toBeInTheDocument();
+  // the CPU chart's top label, of the whole machine
+  const cpu = within(history).getByRole("img", { name: new RegExp(`^${m.monitorCpuMachine}`) });
+  expect(cpu.closest("figure")?.querySelector(".chart-y")?.firstElementChild).toHaveTextContent(
+    "100%",
+  );
+  // another span chosen: read, and kept in the address
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  await user.click(within(history).getByRole("radio", { name: m.monitorSpans["1w"] }));
+  await waitFor(() => expect(reads().at(-1)?.query.get("span")).toBe("1w"));
+  expect(rendered.location().search).toBe("?span=1w");
+  // a new usage round does not read a span other than Live again
+  const count = reads().length;
+  const later = "2026-10-23T10:05:00+00:00";
+  snapshot = { ...SNAPSHOT, usage: { collected_at: later, error: null } };
+  await pass(MONITOR_POLL_MS);
+  await waitFor(() => expect(host.querySelector("time")).toHaveAttribute("datetime", later));
+  await pass(0);
+  expect(reads()).toHaveLength(count);
 });
 
 test("the People table shows what each person's workspaces use together, and Not known for what was not read", async () => {
@@ -343,11 +433,20 @@ test("Refresh posts, says Refreshing… and is disabled until the snapshot stops
   expect(button).toHaveTextContent(m.monitorRefreshing);
   await user.click(button); // pressing again does nothing
   expect(fake.made("POST", "/api/monitor/refresh")).toHaveLength(1);
-  // the rounds are in: the new figures, and the button is free
-  snapshot = { ...SNAPSHOT, host: { ...(SNAPSHOT.host as object), tasks: 999 } };
+  // the rounds are in: the new figures, and the button is free; Live's history is read again
+  // for the new usage round, once
+  const history = fake.made("GET", "/api/monitor/history").length;
+  snapshot = {
+    ...SNAPSHOT,
+    usage: { collected_at: "2026-10-23T10:05:00+00:00", error: null },
+    host: { ...(SNAPSHOT.host as object), tasks: 999 },
+  };
   await pass(MONITOR_POLL_MS);
   await waitFor(() => expect(button).toHaveAttribute("aria-disabled", "false"));
   expect(read(fact(await card(m.monitorHost), m.monitorProcesses))).toBe("999");
+  await waitFor(() => expect(fake.made("GET", "/api/monitor/history")).toHaveLength(history + 1));
+  await pass(0);
+  expect(fake.made("GET", "/api/monitor/history")).toHaveLength(history + 1);
 });
 
 test("Intervals opens the two intervals filled with the saved ones, with no help under them, and Save sends them with the scopes as they are and closes them", async () => {

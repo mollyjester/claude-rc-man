@@ -2587,6 +2587,157 @@ dl.monitor-figures {
   padding-top: var(--space-1);
   border-top: 1px solid var(--border);
 }
+/* The History card: its title, and the spans at the other end, one segmented control, the span
+   chosen on the accent's quiet tint, underlined in the accent as a pivot is; a radio's focus is
+   drawn round its segment. */
+.monitor-history-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-4);
+}
+.monitor-history-head > .card-title {
+  margin: 0;
+}
+fieldset.span-picker {
+  display: flex;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  overflow: hidden;
+}
+.span-choice {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: var(--control);
+  padding: 0 var(--space-3);
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.span-choice + .span-choice {
+  border-left: 1px solid var(--border-control);
+}
+.span-choice:has(> input:checked) {
+  color: var(--fg);
+  background: var(--accent-soft);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+.span-choice:has(> input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+/* The two charts side by side, each a figure: its name and latest figure over the plot, the
+   y axis's labels at its left and the times under it, text placed by percent; the SVG stretched
+   to the plot, its strokes keeping their width. The average a line in the meter's colour over a
+   light area, the peak a band of the same colour above it, the grid in the border's. */
+.monitor-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-6);
+}
+.monitor-charts[aria-busy="true"] {
+  opacity: 0.6;
+}
+.chart > figcaption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  font-weight: 600;
+}
+.chart-latest {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.chart-plot {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr);
+  grid-template-rows: 10rem auto;
+  column-gap: var(--space-2);
+}
+.chart-axis {
+  position: relative;
+  font-size: var(--text-small);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.chart-axis > span {
+  position: absolute;
+  white-space: nowrap;
+}
+.chart-y > span {
+  right: 0;
+  transform: translateY(-50%);
+}
+.chart-x {
+  grid-column: 2;
+  height: var(--line-body);
+  margin-top: var(--space-1);
+}
+.chart-x > span {
+  top: 0;
+  transform: translateX(-50%);
+}
+.chart-x > span:first-child {
+  transform: none;
+}
+.chart-x > span:last-child {
+  transform: translateX(-100%);
+}
+/* By the plot's own width, which the window does not tell (two charts side by side or one
+   across): every other time left out where five would meet, the dates' wider than the hours'. */
+@container (max-width: 18rem) {
+  .chart-x > span:nth-child(even) {
+    display: none;
+  }
+}
+@container (max-width: 26rem) {
+  .chart-x.days > span:nth-child(even) {
+    display: none;
+  }
+}
+.chart-plot > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.chart-grid,
+.chart-line {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+.chart-grid {
+  stroke: var(--border);
+  stroke-width: 1px;
+}
+.chart-line {
+  stroke: var(--meter-fill);
+  stroke-width: 2px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.chart-area,
+.chart-peak {
+  fill: var(--meter-fill);
+  stroke: none;
+}
+.chart-area {
+  fill-opacity: 0.12;
+}
+.chart-peak {
+  fill-opacity: 0.32;
+}
 /* The People page's Limits dialog: a part for each scope under a stroke, its title and what
    it uses in one row, its three fields side by side. */
 dialog.dialog.large {
@@ -2865,6 +3016,11 @@ td.result-failed {
   nav.sidebar a:hover {
     background: var(--subtle-hover);
   }
+  /* a span not chosen, pointed at */
+  .span-choice:not(:has(> input:checked)):hover {
+    color: var(--fg);
+    background: var(--subtle-hover);
+  }
   /* the plain hover weighs nothing, so that any kind drawn by a class of its own keeps its
      colours; a kind that changes on hover says so itself, below */
   :where(button:not(:disabled):not([aria-disabled="true"]), a.button):hover {
@@ -2950,9 +3106,23 @@ td.result-failed {
    where you are instead, and a special key held. */
 @media (forced-colors: active) {
   nav.sidebar a[aria-current="page"],
-  .terminal-key-grid > button[aria-pressed="true"] {
+  .terminal-key-grid > button[aria-pressed="true"],
+  .span-choice:has(> input:checked) {
     outline: 2px solid;
     outline-offset: -2px;
+  }
+  /* A chart's marks in system colours, each given as the property its rule draws with: the
+     line in the text's, the area, the band and the grid in GrayText, the band still the
+     stronger by its opacity. */
+  .chart-line {
+    --meter-fill: CanvasText;
+  }
+  .chart-area,
+  .chart-peak {
+    --meter-fill: GrayText;
+  }
+  .chart-grid {
+    --border: GrayText;
   }
 }
 
@@ -2967,6 +3137,25 @@ td.result-failed {
    the screen's foot; the list and the selected workspace's panel take turns, the way back to
    the list over the panel; a help page is one column; and the page has less margin. */
 @media (max-width: 48rem) {
+  /* Monitor's History: the spans a grid of three across the card, two rows, each segment
+     divided from its neighbours by strokes; the charts one under the other */
+  fieldset.span-picker {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+  .span-choice + .span-choice {
+    border-left: 0;
+  }
+  .span-choice:not(:nth-of-type(3n + 1)) {
+    border-left: 1px solid var(--border-control);
+  }
+  .span-choice:nth-of-type(n + 4) {
+    border-top: 1px solid var(--border-control);
+  }
+  .monitor-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .popover.terminal-keys-panel {
     left: var(--space-2);
     width: auto;
@@ -3407,7 +3596,8 @@ td.result-failed {
   a.port-link,
   .files a.file-name,
   .file-browser .entry,
-  .docs-toc nav a {
+  .docs-toc nav a,
+  .span-choice {
     min-height: var(--touch);
   }
   nav.sidebar a,

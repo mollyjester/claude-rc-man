@@ -30,7 +30,7 @@ the on-demand run, `make test-container`, and what each does:
 | What a workspace, its server, its terminal, its files and the containers in it are, stopping and starting one, and what Claude is told in a workspace, for colleagues | [docs/workspaces.md](docs/workspaces.md) |
 | People, their uid-range slots, the allowed list, `rcman-admin`, their limits | [project-knowledge/people.md](project-knowledge/people.md) |
 | Adding and removing people, limiting what they use and stopping their workspaces, for administrators | [docs/users.md](docs/users.md) |
-| What the Monitor page shows of the host, rcman's own storage, each person and each workspace container, and how it is collected, Refresh among it, for administrators | [docs/monitor.md](docs/monitor.md) |
+| What the Monitor page shows of the host, its CPU and memory over time (History), rcman's own storage, each person and each workspace container, and how it is collected, Refresh among it, for administrators | [docs/monitor.md](docs/monitor.md) |
 | rcman's own settings, on the Service settings page, one card for each part, for administrators | [docs/service-settings.md](docs/service-settings.md) |
 | What a repository's devcontainer.json may ask of a workspace, how an image of it is built, what is refused, and how a workspace is rebuilt from it, for administrators | [docs/devcontainer.md](docs/devcontainer.md) |
 | The backend: layout, requests, each area's routes (Claude Code versions, Microsoft sign-in, the terminal's WebSocket and a workspace's files among them), audit | [project-knowledge/backend.md](project-knowledge/backend.md) |

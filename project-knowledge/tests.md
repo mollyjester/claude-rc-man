@@ -560,7 +560,11 @@ help lines, pills, dots and live regions; how often a page polls and an older an
 the terminal's other close reasons, its fitting, colours and strict mode; the special keys'
 other keys and combinations, a held modifier let go by a second press or by the connection
 ending, and a paste or a report passing one by; the formats but sizes
-and moments; and the tests of the tests' own helpers, the fake dialog, the stylesheet's reader
+and moments; the Monitor page's History card but for the one format of a chart's times it tests
+(the hour and minute), its **Not collected** state while the Host scope is off, its SVG drawing
+and its layout on a phone, which no browser checks, a failed read of the history, and a span
+other than Live left unread by a usage round but for 1 week; and the tests of the tests' own
+helpers, the fake dialog, the stylesheet's reader
 and the guides' table reader among them.
 
 The installer, the upgrade from the web interface and rcman's side of it are held to one test

@@ -11,6 +11,7 @@ const GUIDE = resolve(__dirname, "../../docs/monitor.md");
 const NAMED = [
   m.navAdmin,
   m.navMonitor,
+  m.monitorHistory,
   m.monitorHost,
   m.monitorPeople,
   m.monitorContainers,

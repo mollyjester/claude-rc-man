@@ -297,6 +297,45 @@ async function choose(page: Page, names: string[]) {
     );
 }
 
+// The host's history as GET /api/monitor/history answers it for a span, planted: `count` points
+// `step` seconds apart up to now, a gap of a few points, and peaks above the averages: Live's
+// hour a point a minute, or a week a point every half hour.
+function plantedHistory(span = "live", step = 60, count = 60): Record<string, unknown> {
+  const to = Date.now();
+  const from = to - count * step * 1000;
+  const points = Array.from({ length: count }, (_, i) => {
+    const at = new Date(from + i * step * 1000).toISOString();
+    if (i >= 22 && i < 26)
+      return {
+        at,
+        cpu_percent: null,
+        cpu_peak_percent: null,
+        memory_used_bytes: null,
+        memory_peak_bytes: null,
+      };
+    const cpu = 18 + 10 * Math.sin(i / 5) + (i % 9 === 0 ? 14 : 0);
+    const memory = 6_200_000_000 + 900_000_000 * Math.sin(i / 11);
+    return {
+      at,
+      cpu_percent: cpu,
+      cpu_peak_percent: cpu + 6 + (i % 4) * 4,
+      memory_used_bytes: memory,
+      memory_peak_bytes: memory + 350_000_000,
+    };
+  });
+  return {
+    span,
+    from: new Date(from).toISOString(),
+    to: new Date(to).toISOString(),
+    step_seconds: step,
+    memory_total_bytes: 16_800_000_000,
+    points,
+  };
+}
+
+// A window wider than a phone's and narrower than the desktop's, in px.
+const MID_WIDTH = 900;
+
 // The states a page has only when asked, by name.
 const STATES: Record<string, State> = {
   // the New workspace dialog
@@ -632,6 +671,33 @@ const STATES: Record<string, State> = {
       // the total, which is a figure only once every part is
       await storage.locator(".monitor-total .figure").waitFor();
       await page.locator('.page-head button[aria-disabled="false"]').waitFor();
+    },
+  },
+  // the History card's charts of a planted hour, with a gap and peaks above the averages
+  history: {
+    pages: ["/admin/monitor"],
+    opens: async (page, path, id) => {
+      await page.route(
+        (url) => url.pathname === "/api/monitor/history",
+        (route) => route.fulfill({ json: plantedHistory() }),
+      );
+      await plain(page, path, id);
+      await page.locator(".monitor-charts").waitFor();
+    },
+  },
+  // the History card's charts of a planted week, its axis labelled by the day, the desktop's at
+  // a mid width, where the two charts are side by side and narrow
+  "history-week": {
+    pages: ["/admin/monitor"],
+    opens: async (page, path, id) => {
+      await page.route(
+        (url) => url.pathname === "/api/monitor/history",
+        (route) => route.fulfill({ json: plantedHistory("1w", 1800, 336) }),
+      );
+      if ((page.viewportSize()?.width ?? 0) > MID_WIDTH)
+        await page.setViewportSize({ width: MID_WIDTH, height: 800 });
+      await plain(page, `${path}?span=1w`, id);
+      await page.locator(".monitor-charts").waitFor();
     },
   },
   // Intervals open, beside Refresh
