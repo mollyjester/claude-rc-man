@@ -914,9 +914,13 @@ def a_stop_ends_a_live_stream(runtime, spec):
             stream.ready(tier_guard())
             pid, start = _named(channel, layout, stream.pidfile)
             assert _runs_as_named(channel, layout, pid, start)  # the positive for below
+            # The stop kills this channel's shell without waiting for it to end, so a request
+            # made of it afterwards may still reach it and fail as broken: one opened after.
+            channel.close()
             runtime.stop(name)
             assert _read_until_end(stream) == b""
             runtime.start(name)
+            channel = runtime.channel(name)
             until(lambda: not _runs_as_named(channel, layout, pid, start))
         finally:
             stream.end(channel.run)

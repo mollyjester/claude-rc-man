@@ -276,6 +276,30 @@ MIGRATIONS = [
         folder_download_limit_mb integer not null check (folder_download_limit_mb >= 0)
     );
     """,
+    """
+    -- The host's history (monitor.py, store_sample): a sample of each usage round with the
+    -- host on, at its time in seconds since the epoch, its CPU a percent of the whole machine,
+    -- null where a figure was not known; kept for RAW_SECONDS. And the buckets of
+    -- BUCKET_SECONDS each, by their start, kept for HISTORY_SECONDS: the sums and counts of
+    -- the figures known, for their averages, and the peaks.
+    create table monitor_host_samples (
+        at integer not null,
+        cpu_percent real,
+        memory_used_bytes integer,
+        memory_total_bytes integer
+    );
+    create index monitor_host_samples_at on monitor_host_samples (at);
+    create table monitor_host_buckets (
+        start integer primary key,
+        cpu_sum real not null,
+        cpu_count integer not null,
+        cpu_peak real,
+        memory_used_sum integer not null,
+        memory_used_count integer not null,
+        memory_used_peak integer,
+        memory_total_bytes integer
+    );
+    """,
 ]
 
 

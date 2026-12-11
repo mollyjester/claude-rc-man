@@ -133,6 +133,26 @@ def test_the_snapshot_has_its_shape(client):
     }
     assert container["owner"] == BOB
     assert container["limits"] == {"cpu_percent": None, "memory_bytes": 1024**3, "tasks": 500}
+    # the host's history, from the sample the round stored
+    r = client.get("/api/monitor/history", params={"span": "live"}, headers=as_user(ALICE))
+    assert r.status_code == 200, r.text
+    history = r.json()
+    assert set(history) == {
+        "span",
+        "from",
+        "to",
+        "step_seconds",
+        "memory_total_bytes",
+        "points",
+    }
+    assert history["span"] == "live" and history["points"]
+    assert set(history["points"][-1]) == {
+        "at",
+        "cpu_percent",
+        "cpu_peak_percent",
+        "memory_used_bytes",
+        "memory_peak_bytes",
+    }
 
 
 # --- Refresh ---------------------------------------------------------------------------

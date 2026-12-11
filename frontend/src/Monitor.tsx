@@ -12,7 +12,7 @@ import { Link, useSearchParams } from "react-router-dom";
 
 import { ADMIN } from "./AdminPages";
 import { type ApiError, api } from "./api";
-import { formatBytes, formatCount, formatPercent, localTime } from "./format";
+import { chartTime, formatBytes, formatCount, formatPercent, localTime } from "./format";
 import { ClockIcon, DownIcon, MonitorIcon, RefreshIcon, UpIcon } from "./Icons";
 import { MessageBar } from "./MessageBar";
 import { m } from "./messages";
@@ -218,6 +218,7 @@ export function Monitor() {
       {snapshot === null && !readError && <p>{m.loading}</p>}
       {snapshot && (
         <>
+          <HistoryCard on={snapshot.host !== null} at={snapshot.usage.collected_at} />
           <HostCard host={snapshot.host} at={snapshot.usage.collected_at} />
           <StorageCard storage={snapshot.storage} at={snapshot.disk.collected_at} />
           <PeopleCard people={snapshot.people} />
@@ -472,6 +473,310 @@ function CardHeading({ id, name, at }: { id: string; name: string; at: string | 
         </>
       )}
     </h2>
+  );
+}
+
+// The spans the History card offers, by the names GET /api/monitor/history takes, kept by hand to
+// the `Span` Literal of backend/rcman/monitor.py (its SPANS), which routers/monitor.py takes; the
+// first, Live, is the default.
+const SPANS = ["live", "1h", "12h", "24h", "1w", "30d"] as const;
+type Span = (typeof SPANS)[number];
+const DEFAULT_SPAN: Span = "live";
+// The spans whose axis is labelled by the day rather than the time of day.
+const DAY_SPANS: readonly Span[] = ["1w", "30d"];
+
+// What GET /api/monitor/history answers: the host's points over the span, in time order, each
+// an average and a peak; a point whose every figure is null is a gap, and a CPU not read is null
+// while the memory may be known.
+type HistoryPoint = {
+  at: string;
+  cpu_percent: number | null;
+  cpu_peak_percent: number | null;
+  memory_used_bytes: number | null;
+  memory_peak_bytes: number | null;
+};
+type History = {
+  span: Span;
+  from: string;
+  to: string;
+  step_seconds: number;
+  memory_total_bytes: number | null;
+  points: HistoryPoint[];
+};
+
+// The span chosen, kept in the address as ?span=, the default Live left out of it, and an unknown
+// one taken as Live; a choice replaces the entry, as the containers' sort does.
+function useSpan(): [Span, (span: Span) => void] {
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("span");
+  const span = SPANS.find((s) => s === asked) ?? DEFAULT_SPAN;
+  const choose = (next: Span) =>
+    setParams(
+      (current) => {
+        const params = new URLSearchParams(current);
+        if (next === DEFAULT_SPAN) params.delete("span");
+        else params.set("span", next);
+        return params;
+      },
+      { replace: true },
+    );
+  return [span, choose];
+}
+
+// The History card: the host's CPU and memory over the span chosen, as two charts. Each span is
+// read when the card opens and when it is chosen; Live is read again whenever the usage round
+// collects (`at`), and any other span keeps its answer until another is chosen. Each read waits
+// for the one before it, so reads never overlap; the first notes its failure for rcman, as the
+// page's first read does, and the later ones are quiet, their failure shown here over what was
+// read before. While the Host scope is off (`on` false) it reads nothing and says so.
+function HistoryCard({ on, at }: { on: boolean; at: string | null }) {
+  const heading = useId();
+  const [span, choose] = useSpan();
+  const [history, setHistory] = useState<History | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  // Whether a span just chosen is being read, which dims the charts of the one before until
+  // its read ends either way.
+  const [loading, setLoading] = useState(false);
+  const inflight = useRef<Promise<void>>(Promise.resolve());
+  const first = useRef(true);
+  // The span last read, so that a read for another clears the error of the one before.
+  const lastSpan = useRef<Span | null>(null);
+  const round = span === "live" ? at : null;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Live is read again for each usage round (round), which the read itself does not use
+  useEffect(() => {
+    if (!on) return;
+    let stopped = false;
+    if (lastSpan.current !== span) {
+      lastSpan.current = span;
+      setError(null);
+      setLoading(true);
+    }
+    const reading = async () => {
+      if (stopped) return;
+      const quiet = !first.current;
+      first.current = false;
+      try {
+        const answer = await (quiet
+          ? api.poll<History>("/api/monitor/history", { span })
+          : api.get<History>("/api/monitor/history", { span }));
+        if (stopped) return;
+        setHistory(answer);
+        setError(null);
+      } catch (e) {
+        if (!stopped) setError(asApiError(e));
+      }
+      if (!stopped) setLoading(false);
+    };
+    inflight.current = inflight.current.then(reading).catch(() => undefined);
+    return () => {
+      stopped = true;
+    };
+  }, [on, span, round]);
+
+  const shown = history?.points.some((p) => p.cpu_percent !== null || p.memory_used_bytes !== null);
+  return (
+    <section aria-labelledby={heading} className="card monitor-history">
+      <div className="monitor-history-head">
+        <h2 id={heading} className="card-title">
+          {m.monitorHistory}
+        </h2>
+        {on && <SpanPicker span={span} choose={choose} />}
+      </div>
+      {!on ? (
+        <Off scope={m.monitorHost} />
+      ) : (
+        <>
+          <ProblemView error={error} />
+          {history === null ? (
+            !error && <p className="muted">{m.loading}</p>
+          ) : shown ? (
+            <div className="monitor-charts" aria-busy={loading}>
+              <Chart
+                history={history}
+                name={m.monitorCpuMachine}
+                max={100}
+                shown={formatPercent}
+                average={(p) => p.cpu_percent}
+                peak={(p) => p.cpu_peak_percent}
+              />
+              <Chart
+                history={history}
+                name={m.monitorMemory}
+                max={history.memory_total_bytes ?? 0}
+                shown={formatBytes}
+                average={(p) => p.memory_used_bytes}
+                peak={(p) => p.memory_peak_bytes}
+              />
+            </div>
+          ) : (
+            <p className="muted">{m.monitorHistoryNone}</p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+// The spans as one segmented group of radios: one tab stop, the arrows moving the choice, as the
+// browser's own radios do; its legend is for assistive technology only.
+function SpanPicker({ span, choose }: { span: Span; choose: (span: Span) => void }) {
+  return (
+    <fieldset className="span-picker">
+      <legend className="visually-hidden">{m.monitorSpan}</legend>
+      {SPANS.map((s) => (
+        <label key={s} className="span-choice">
+          <input
+            type="radio"
+            className="visually-hidden"
+            name="span"
+            value={s}
+            checked={s === span}
+            onChange={() => choose(s)}
+          />
+          {m.monitorSpans[s]}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+// The chart's drawing box, in the SVG's own units, which it stretches to fill (preserveAspectRatio
+// none; its strokes keep their width).
+const CHART_WIDTH = 1000;
+const CHART_HEIGHT = 100;
+// The times labelled under a chart, evenly across the span, both ends among them.
+const CHART_TICKS = 5;
+
+// One stretch of the line, between gaps: each point's x, and the y of its average and its peak.
+type Stretch = { x: number; y: number; top: number }[];
+
+const at2 = (n: number) => Math.round(n * 100) / 100;
+const line = (points: { x: number; y: number }[]) =>
+  points.map((p, i) => `${i === 0 ? "M" : "L"}${p.x},${p.y}`).join("");
+
+// A chart of one figure over the span: the average a line with a light area under it, the peak a
+// band from the average up to it in the same colour, a point not read breaking the line; the
+// y axis from 0 to `max`, its labels and the times under it drawn as text, placed by percent. Its
+// name (role img) says the lowest average, the highest peak and the latest average.
+function Chart({
+  history,
+  name,
+  max,
+  shown,
+  average,
+  peak,
+}: {
+  history: History;
+  name: string;
+  max: number;
+  shown: (value: number) => string;
+  average: (point: HistoryPoint) => number | null;
+  peak: (point: HistoryPoint) => number | null;
+}) {
+  const from = Date.parse(history.from);
+  const length = Math.max(1, Date.parse(history.to) - from);
+  const averages = history.points.map(average).filter((v): v is number => v !== null);
+  const peaks = history.points
+    .map((p) => peak(p) ?? average(p))
+    .filter((v): v is number => v !== null);
+  // the axis's top: the whole (every core, the total memory), or the highest peak where it is
+  // not known
+  const top = max > 0 ? max : Math.max(1, ...peaks);
+  const y = (value: number) => at2(CHART_HEIGHT * (1 - Math.min(1, Math.max(0, value / top))));
+
+  const stretches: Stretch[] = [];
+  let stretch: Stretch = [];
+  for (const point of history.points) {
+    const value = average(point);
+    if (value === null) {
+      if (stretch.length) stretches.push(stretch);
+      stretch = [];
+      continue;
+    }
+    const x = at2(((Date.parse(point.at) - from) / length) * CHART_WIDTH);
+    stretch.push({ x, y: y(value), top: y(peak(point) ?? value) });
+  }
+  if (stretch.length) stretches.push(stretch);
+
+  const lines = stretches.map((s) => line(s) + (s.length === 1 ? "h0" : "")).join("");
+  const areas = stretches
+    .map(
+      (s) =>
+        `M${s[0].x},${CHART_HEIGHT}${line(s).replace(/^M/, "L")}L${s.at(-1)?.x},${CHART_HEIGHT}Z`,
+    )
+    .join("");
+  const bands = stretches
+    .map(
+      (s) =>
+        `${line(s.map((p) => ({ x: p.x, y: p.top })))}${line([...s].reverse()).replace(/^M/, "L")}Z`,
+    )
+    .join("");
+
+  const figure = (values: number[], pick: (values: number[]) => number) =>
+    values.length ? shown(pick(values)) : m.monitorNotKnown;
+  const latest = figure(averages, (v) => v[v.length - 1]);
+  const summary = m.monitorChartSummary(
+    name,
+    m.monitorSpans[history.span],
+    figure(averages, (v) => Math.min(...v)),
+    figure(peaks, (v) => Math.max(...v)),
+    latest,
+  );
+  const days = DAY_SPANS.includes(history.span);
+  const ticks = Array.from({ length: CHART_TICKS }, (_, i) => i / (CHART_TICKS - 1));
+  return (
+    <figure className="chart">
+      <figcaption>
+        {name} <span className="chart-latest muted">{latest}</span>
+      </figcaption>
+      <div className="chart-plot">
+        <div className="chart-y chart-axis" aria-hidden="true">
+          {[1, 0.5, 0].map((share) => (
+            <span key={share} style={{ top: `${(1 - share) * 100}%` }}>
+              {shown(top * share)}
+            </span>
+          ))}
+        </div>
+        <svg
+          role="img"
+          aria-label={summary}
+          viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
+          preserveAspectRatio="none"
+        >
+          {[0, 0.5, 1].map((share) => (
+            <line
+              key={`y${share}`}
+              className="chart-grid"
+              x1={0}
+              x2={CHART_WIDTH}
+              y1={share * CHART_HEIGHT}
+              y2={share * CHART_HEIGHT}
+            />
+          ))}
+          {ticks.slice(1, -1).map((share) => (
+            <line
+              key={`x${share}`}
+              className="chart-grid"
+              x1={share * CHART_WIDTH}
+              x2={share * CHART_WIDTH}
+              y1={0}
+              y2={CHART_HEIGHT}
+            />
+          ))}
+          <path className="chart-area" d={areas} />
+          <path className="chart-peak" d={bands} />
+          <path className="chart-line" d={lines} />
+        </svg>
+        <div className={days ? "chart-x chart-axis days" : "chart-x chart-axis"} aria-hidden="true">
+          {ticks.map((share) => (
+            <span key={share} style={{ left: `${share * 100}%` }}>
+              {chartTime(new Date(from + share * length), days)}
+            </span>
+          ))}
+        </div>
+      </div>
+    </figure>
   );
 }
 

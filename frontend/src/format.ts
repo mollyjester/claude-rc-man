@@ -66,3 +66,15 @@ export function localTime(iso: string): string {
     hourCycle: "h23",
   }).format(at);
 }
+
+// A time on a chart's axis, in the browser's own time zone: the hour and minute (19:05) for a
+// span of a day or less, the month and the day (Oct 19) for a longer one (`days`). The zone is
+// read at each call, as localTime's is.
+export function chartTime(at: Date, days: boolean): string {
+  return new Intl.DateTimeFormat(
+    LANGUAGE,
+    days
+      ? { month: "short", day: "numeric" }
+      : { hour: "2-digit", minute: "2-digit", hourCycle: "h23" },
+  ).format(at);
+}

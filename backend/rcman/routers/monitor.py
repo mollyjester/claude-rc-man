@@ -1,15 +1,16 @@
 """The Monitor page, for administrators: what the host, each person and each workspace container
-use now, and the monitor's settings (monitor.py)."""
+use now, the host's history, and the monitor's settings (monitor.py)."""
 
 from __future__ import annotations
 
 import json
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 
 from rcman.audit import Record, Recorder
 from rcman.identity import admin_user
-from rcman.monitor import MonitorSettings
+from rcman.monitor import MonitorSettings, Span
 
 router = APIRouter(prefix="/api/monitor", tags=["monitor"], dependencies=[Depends(admin_user)])
 
@@ -25,6 +26,24 @@ def snapshot(request: Request) -> dict:
     core. Each container's ``limits`` (``cpu_percent``, ``memory_bytes``, ``tasks``) are the
     smaller of its workspace's limit and its person's, each null where neither has one."""
     return request.app.state.monitor.snapshot()
+
+
+@router.get("/history")
+def history(
+    request: Request,
+    span: Annotated[Span, Query(description="The span to chart, ending now.")],
+) -> dict:
+    """The host's CPU and memory over a span, for the History card. ``points`` are in time
+    order, each ``at`` (when, ISO 8601), ``cpu_percent`` and ``cpu_peak_percent`` (the average
+    and the highest CPU, each a percent of the whole machine, every core counted) and
+    ``memory_used_bytes`` and ``memory_peak_bytes`` (the average and the most memory in use);
+    a point whose every figure is null marks a gap in the samples. ``step_seconds`` is the
+    points' spacing: the width of the groups a long span is thinned into, each point at its
+    group's start, or the usage interval for a span whose samples are given as they are.
+    ``from`` and ``to`` bound the span, ``from`` at its first group's start;
+    ``memory_total_bytes`` is the host's largest total in it, null where there are no points.
+    Not audited: it changes nothing."""
+    return request.app.state.monitor.history(span)
 
 
 @router.get("/settings")

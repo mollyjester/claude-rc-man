@@ -852,6 +852,23 @@ export const m = {
   monitorAt: "at",
   monitorUsageFailed: "The last usage round failed. The figures shown are the last ones read.",
   monitorDiskFailed: "The last disk round failed. The disk figures shown are the last ones read.",
+  // The History card, above Host: its spans, by the name GET /api/monitor/history takes, under a
+  // legend kept for assistive technology; its two charts; and each chart's accessible name, what
+  // it shows in figures.
+  monitorHistory: "History",
+  monitorSpan: "Span",
+  monitorSpans: {
+    live: "Live",
+    "1h": "1 hour",
+    "12h": "12 hours",
+    "24h": "24 hours",
+    "1w": "1 week",
+    "30d": "30 days",
+  },
+  monitorCpuMachine: "CPU of all cores",
+  monitorChartSummary: (chart: string, span: string, low: string, high: string, latest: string) =>
+    `${chart}, ${span}: lowest ${low}, highest ${high}, latest ${latest}`,
+  monitorHistoryNone: "Nothing was collected in this span.",
   monitorHost: "Host",
   monitorPeople: "People",
   monitorContainers: "Containers",
