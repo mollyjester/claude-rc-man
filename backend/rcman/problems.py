@@ -119,6 +119,17 @@ MESSAGES = {
         "The workspace's container did not stop, so the workspace is still running. Its server "
         "may have stopped: start it again, or try stopping the workspace again."
     ),
+    "workspace_paused": "The workspace is paused. Resume it first.",
+    "workspace_pausing": "The workspace is being paused. Try again once it is paused.",
+    "workspace_not_paused": "The workspace is not paused, so there is nothing to resume.",
+    "workspace_not_pausable": "Workspaces cannot be paused in this installation of rcman.",
+    "workspace_pause_failed": (
+        "The workspace's container was not paused, so the workspace is still running. Try "
+        "pausing it again."
+    ),
+    "workspace_resume_failed": (
+        "The workspace's container did not resume, so the workspace is still paused. Try again."
+    ),
     # forwarded ports (forward.py, routers/forward.py)
     "forwarding_off": "Port forwarding is off: an administrator turns it on in Service settings.",
     "forwarding_starting": (
@@ -286,7 +297,7 @@ UPGRADE_REFUSED_MESSAGES = {
     "creating": "A workspace is being made. Try again once it is made.",
     "rebuilding": "A workspace is being rebuilt. Try again once it is rebuilt.",
     "stopping_or_starting": (
-        "A workspace is being stopped or started. Try again once that is done."
+        "A workspace is being stopped, started or paused. Try again once that is done."
     ),
     "images": "rcman is clearing away images no workspace uses. Try again in a moment.",
 }
@@ -685,6 +696,12 @@ STATUS = {
     "workspace_stopping": 409,
     "workspace_starting": 409,
     "workspace_stop_failed": 502,
+    "workspace_paused": 409,
+    "workspace_pausing": 409,
+    "workspace_not_paused": 409,
+    "workspace_not_pausable": 409,
+    "workspace_pause_failed": 502,
+    "workspace_resume_failed": 502,
     "claude_not_installed": 409,
     "claude_install_failed": 409,
     "claude_checks_failed": 409,

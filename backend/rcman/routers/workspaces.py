@@ -1,6 +1,7 @@
 """The signed-in person's workspaces: listing them, with the ports each forwards, making,
-rebuilding, stopping, starting and deleting them, and whether a workspace's devcontainer.json
-changed since it was made or last rebuilt. An administrator may stop anyone's workspace too."""
+rebuilding, stopping, starting, pausing, resuming and deleting them, and whether a workspace's
+devcontainer.json changed since it was made or last rebuilt. An administrator may stop, pause
+and resume anyone's workspace too."""
 
 from __future__ import annotations
 
@@ -132,8 +133,47 @@ def stop(
     it is started. Its owner, and an administrator, may stop it; an administrator stopping
     another person's is recorded as themselves, the target the owner's address and the
     workspace's name, and is answered the workspace as the Everyone page shows it
-    (``everyone.shown``). A container that does not stop leaves it running
-    (``workspace_stop_failed``)."""
+    (``everyone.shown``). A paused workspace is resumed first. A container that does not stop
+    leaves it running (``workspace_stop_failed``), and one that cannot be resumed leaves it
+    paused (``workspace_resume_failed``)."""
+    return _powered(request, record, workspace, request.app.state.workspaces.stop)
+
+
+@router.post("/{workspace}/pause")
+def pause(
+    workspace: WorkspaceId,
+    request: Request,
+    record: Record = Depends(Recorder("workspace.pause")),
+) -> dict:
+    """Pause the workspace's container: every process in it is frozen where it is, its server
+    among them, which is not stopped and keeps its sessions, until it is resumed; it uses no
+    CPU meanwhile, and keeps the memory it holds. Its terminal, forwarded ports, downloads and
+    uploads are ended first, and nothing reaches it while it is paused. A restart or an upgrade
+    of rcman leaves it paused; a restart of the machine leaves it stopped. Its owner, and an
+    administrator, may pause it, as they may stop it (the Stop's own words say how an
+    administrator's is recorded and answered). Refused where the runtime cannot pause one
+    (``workspace_not_pausable``); a container that is not paused leaves it running
+    (``workspace_pause_failed``)."""
+    return _powered(request, record, workspace, request.app.state.workspaces.pause)
+
+
+@router.post("/{workspace}/resume")
+def resume(
+    workspace: WorkspaceId,
+    request: Request,
+    record: Record = Depends(Recorder("workspace.resume")),
+) -> dict:
+    """Resume a paused workspace: every process in its container goes on from where it was,
+    its server among them. Its owner, and an administrator, may resume it, as they may stop it.
+    A container that does not go on leaves it paused (``workspace_resume_failed``)."""
+    return _powered(request, record, workspace, request.app.state.workspaces.resume)
+
+
+def _powered(request: Request, record: Record, workspace: int, act) -> dict:
+    """``act`` (a Stop, a Pause or a Resume) done to the workspace, by its owner or an
+    administrator; another's is as if it were not there. An administrator's of another person's
+    is recorded as themselves, the target the owner's address and the workspace's name, and is
+    answered the workspace as the Everyone page shows it (``everyone.shown``)."""
     service = request.app.state.workspaces
     identity = record.identity
     found = service.get(workspace)
@@ -141,14 +181,14 @@ def stop(
         raise Problem("workspace_not_found")
     if found.person == identity.person:
         record.target = found.name
-        return {"workspace": owned(request, identity.person, [service.stop(found)])[0]}
+        return {"workspace": owned(request, identity.person, [act(found)])[0]}
     con = db.connect(request.app.state.settings.database)
     try:
         owner = people.by_id(con, found.person)
     finally:
         con.close()
     record.target = f"{owner.email if owner else found.person}/{found.name}"
-    return {"workspace": everyone_.shown(service.listing([service.stop(found)])[0])}
+    return {"workspace": everyone_.shown(service.listing([act(found)])[0])}
 
 
 @router.post("/{workspace}/start", status_code=202)

@@ -37,6 +37,8 @@ address, and its refusal of a request for what is no port's.
 | `workspace.rebuild` | asks for a workspace to be rebuilt on its volume from its devcontainer.json (see [Workspaces](workspaces.md)) | the workspace's name |
 | `workspace.stop` | stops a workspace's container, keeping its files; an administrator stopping another person's workspace is recorded as themselves | the workspace's name; for an administrator's Stop of another person's, its owner's address and its name (`owner@example.com/name`) |
 | `workspace.start` | starts a stopped workspace | the workspace's name |
+| `workspace.pause` | pauses a workspace's container, freezing what runs in it; an administrator pausing another person's workspace is recorded as themselves | as for `workspace.stop` |
+| `workspace.resume` | resumes a paused workspace; an administrator resuming another person's workspace is recorded as themselves | as for `workspace.stop` |
 | `workspace.files.download` | downloads a file of a workspace's as it is, or a folder of a workspace's as a zip (see [Files](workspaces.md#files)); recorded once, as the download is let through or refused, so the row does not say every byte arrived | the workspace's name, a slash and the path |
 | `workspace.files.upload` | uploads a file into a folder of a workspace's, or replaces a file there (see [Files](workspaces.md#files)); recorded once, as the upload is let through or refused, so the row does not say every byte arrived | the workspace's name, a slash and the file's path |
 | `server.start` | starts a workspace's server | the workspace's name |
@@ -97,6 +99,7 @@ use rcman any more is `not_allowed`:
 | `workspace_gone` | The terminal's workspace, or the forwarded port's, was deleted, or is not ready, or the person it belongs to is being removed |
 | `workspace_rebuilding` | The terminal's workspace, or the forwarded port's, is being rebuilt: its container is being made again |
 | `workspace_stopped` | The terminal's workspace, or the forwarded port's, was stopped, or is being stopped |
+| `workspace_paused` | The terminal's workspace, or the forwarded port's, was paused, or is being paused |
 | `signed_out` | The person signed out of rcman |
 | `service_closing` | rcman stopped |
 | `forwarding_off` | An administrator turned port forwarding off, which closed the WebSocket |

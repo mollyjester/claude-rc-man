@@ -49,6 +49,7 @@ TERMINAL_REPLACED = "terminal_replaced"  # a terminal opened on the same workspa
 WORKSPACE_GONE = "workspace_gone"  # the workspace was deleted, or is no longer ready
 WORKSPACE_REBUILDING = "workspace_rebuilding"  # its container is being made again by a rebuild
 WORKSPACE_STOPPED = "workspace_stopped"  # its workspace was stopped
+WORKSPACE_PAUSED = "workspace_paused"  # its workspace was paused
 SIGNED_OUT = "signed_out"  # its person signed out of rcman
 SERVICE_CLOSING = "service_closing"  # rcman stopped
 # How a WebSocket to a forwarded port (forward.py) ended, besides those above:
@@ -64,6 +65,7 @@ RESULTS = (
     WORKSPACE_GONE,
     WORKSPACE_REBUILDING,
     WORKSPACE_STOPPED,
+    WORKSPACE_PAUSED,
     SIGNED_OUT,
     SERVICE_CLOSING,
     FORWARDING_OFF,

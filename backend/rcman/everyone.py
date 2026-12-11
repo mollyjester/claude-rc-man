@@ -1,5 +1,5 @@
-"""Everyone's workspaces and servers, for administrators, to look at and, the one thing this page
-lets them do to another person's, to stop (routers/workspaces.py).
+"""Everyone's workspaces and servers, for administrators, to look at and, what this page lets
+them do to another person's, to stop, pause and resume (routers/workspaces.py).
 
 Each person in the people table with each of their workspaces, its server read
 side by side with the others' (Workspaces.listing). A workspace whose server
@@ -21,8 +21,9 @@ SERVER_FIELDS = ("state", "session_name", "exit_code")
 def shown(entry: dict) -> dict:
     """A workspace as an administrator is shown it, from its entry of ``Workspaces.listing``:
     its id, name, device, state, server (only SERVER_FIELDS), why its server could not be read,
-    the version it runs, and whether it may be stopped now and is being stopped. Nothing else
-    the listing gives - its error, its address, its steps, its rebuild's - reaches them."""
+    the version it runs, and whether it may be stopped, paused or resumed now and is being
+    stopped or paused. Nothing else the listing gives - its error, its address, its steps, its
+    rebuild's - reaches them."""
     server = entry["server"]
     return {
         "id": entry["id"],
@@ -34,6 +35,9 @@ def shown(entry: dict) -> dict:
         "claude_version": entry["claude_version"],
         "stoppable": entry["stoppable"],
         "stopping": entry["stopping"],
+        "pausable": entry["pausable"],
+        "resumable": entry["resumable"],
+        "pausing": entry["pausing"],
     }
 
 

@@ -806,25 +806,29 @@ def check_containers_stopped_before_new_ranges() -> None:
     runs: Podman takes the range only through ``podman system migrate``, which stops every
     running container, and so every workspace's server. What came before in this run (the
     settings, the packages, the accounts) is done and stays; the next run asks again, since no
-    range was added. rcman's interface cannot stop a container, and rcman starts a stopped one
-    again when it starts, so the way on is to stop rcman first, then the containers."""
+    range was added. rcman starts the container of a ready workspace again when it starts, if
+    it was stopped by hand, so the way on is to stop rcman first, then the containers: the
+    paused ones resumed first, since Podman's stop of them all leaves a paused one paused."""
     if not new_ranges_needed():
         return
     uid = app_uid()
     names = running_containers(uid)
     if names:
+        unpause_all = shlex.join(as_rcman(uid, "podman", "unpause", "--all"))
         stop_all = shlex.join(as_rcman(uid, "podman", "stop", "--all"))
         raise InstallError(
-            "rcman's Podman has containers running (" + ", ".join(names) + "), and rcman's "
-            "account is to be given a range of subordinate ids, which Podman takes only by "
-            "`podman system migrate`, and that stops every running container. So far the "
+            "rcman's Podman has containers running or paused (" + ", ".join(names) + "), and "
+            "rcman's account is to be given a range of subordinate ids, which Podman takes only "
+            "by `podman system migrate`, and that stops every running container. So far the "
             "settings, the packages and the accounts are done, and it is safe to run "
             "install.sh again. To go on, stop rcman, so that it does not start the "
-            "containers again, and then the containers, as root:\n"
+            "containers of its ready workspaces again, then resume the paused containers, "
+            "which a stop leaves paused, and stop them all, as root:\n"
             "  systemctl stop rcman\n"
+            f"  {unpause_all}\n"
             f"  {stop_all}\n"
-            "then run install.sh again; it starts rcman and the workspaces again when it "
-            "ends. Or remove rcman and install it again."
+            "then run install.sh again; it starts rcman, which brings its ready workspaces "
+            "back, when it ends. Or remove rcman and install it again."
         )
 
 

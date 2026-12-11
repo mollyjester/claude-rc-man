@@ -40,6 +40,11 @@ starts.
 - **not ticked**: your running servers are stopped, and you are signed out at
   once.
 
+A [paused workspace](workspaces.md#pausing-and-resuming-a-workspace)'s server counts as running:
+with the box ticked, the sign-out waits for it too, until the workspace is resumed and its server
+stops, or the workspace is stopped; with it not ticked, the workspace is resumed first, so that
+its server can be stopped.
+
 ## When the sign-in disappears
 
 Your workspaces share one file for the sign-in, and Claude Code in each of them writes it
@@ -58,7 +63,7 @@ every page, opens the **Account** menu, which says who you are signed in as.
 **Sign out of rcman**, in that menu, ends your rcman session in this browser.
 Your servers do not depend on it: with **Keep servers running after sign-out**,
 beside it in the menu, ticked, as it is at first, they keep running; untick it
-to have them stopped first. Your Claude account stays connected either way.
+to have them stopped first, a paused workspace's resumed for that. Your Claude account stays connected either way.
 Signing out ends your workspaces' terminals, in every browser (see
 [The terminal](workspaces.md#the-terminal)). It does not end your sessions on your
 workspaces' forwarded ports: a port you opened stays open in this browser until your session

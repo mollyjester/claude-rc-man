@@ -73,6 +73,7 @@ export const m = {
     failed: "Failed",
     deleting: "Being deleted",
     halted: "Stopped",
+    paused: "Paused",
   } as Record<string, string>,
   // Beside New workspace while rcman is being upgraded, which makes none meanwhile.
   workspacesUpgrading:
@@ -122,28 +123,49 @@ export const m = {
   stopWorkspaceBusy: "Stopping…",
   startWorkspace: "Start workspace",
   startWorkspaceBusy: "Starting…",
+  // Pausing a workspace, which freezes everything in it where it is, and resuming it; not a
+  // server's Resume (`resume`), which starts a stopped server again.
+  pauseWorkspace: "Pause workspace",
+  pauseWorkspaceBusy: "Pausing…",
+  resumeWorkspace: "Resume workspace",
+  resumeWorkspaceBusy: "Resuming…",
   workspaceHalted: "This workspace is stopped, and its files are kept. Start it to use it again.",
   workspaceStarting:
     "This workspace is starting. Its server starts again once it is up, if it was running.",
+  workspacePaused:
+    "This workspace is paused: everything in it is frozen where it was. Resume it to carry on.",
+  workspacePausing: "This workspace is being paused. Its terminal and ports are closed first.",
+  // A paused workspace while a Stop of it is under way.
+  workspaceStopping: "This workspace is being stopped.",
+  // Why a paused workspace offers no Resume workspace now.
+  resumeNotNow:
+    "This workspace cannot be resumed just now. Resume workspace is offered here once it can be.",
   // Each area of a workspace's panel while the workspace is stopped, being started or being
-  // stopped, by the code the listing gives for its server.
+  // stopped, paused or being paused, by the code the listing gives for its server.
   serverPower: {
     workspace_stopped:
       "The workspace is stopped, so its server is not running. A server that was running starts again when the workspace is started.",
     workspace_starting: "The workspace is starting. Its server is shown once it is up.",
     workspace_stopping: "The workspace is being stopped, and its server with it.",
+    workspace_paused:
+      "The workspace is paused, so its server is frozen and takes no work. Resume the workspace to carry on where it was.",
+    workspace_pausing: "The workspace is being paused, and its server with it.",
   } as Record<string, string>,
   portsPower: {
     workspace_stopped: "The workspace is stopped. Its ports open again once it is started.",
     workspace_starting: "The workspace is starting. Its ports open once it is up.",
     workspace_stopping: "The workspace is being stopped, which closes its ports.",
+    workspace_paused: "The workspace is paused. Its ports open again once it is resumed.",
+    workspace_pausing: "The workspace is being paused, which closes its ports.",
   } as Record<string, string>,
   terminalPower: {
     workspace_stopped: "The workspace is stopped, so it has no terminal. Start it to open one.",
     workspace_starting: "The workspace is starting. Its terminal opens once it is up.",
+    workspace_paused: "The workspace is paused, so it has no terminal. Resume it to open one.",
+    workspace_stopping: "The workspace is being stopped, so it has no terminal.",
   } as Record<string, string>,
-  // A workspace's pill while it is being stopped or started, in its own state's place.
-  workspacePower: { stopping: "Stopping", starting: "Starting" },
+  // A workspace's pill while it is being stopped, started or paused, in its own state's place.
+  workspacePower: { stopping: "Stopping", starting: "Starting", pausing: "Pausing" },
   // Why a stopped workspace offers no Start workspace now.
   startUpgrading:
     "rcman is being upgraded, so this workspace can be started once the upgrade is done.",
@@ -213,6 +235,9 @@ export const m = {
       "The workspace is stopped, so its files cannot be reached. Start it to see them.",
     workspace_starting: "The workspace is starting. Its files show once it is up.",
     workspace_stopping: "The workspace is being stopped, so its files cannot be reached.",
+    workspace_paused:
+      "The workspace is paused, so its files cannot be reached. Resume it to see them.",
+    workspace_pausing: "The workspace is being paused, so its files cannot be reached.",
     workspace_rebuilding:
       "The workspace's container is being made again. Its files show once it is up.",
   } as Record<string, string>,
@@ -236,6 +261,8 @@ export const m = {
       "The workspace is being rebuilt, which closed the terminal. Reconnect once the rebuild is done.",
     workspace_stopped:
       "The workspace was stopped, which closed the terminal. Start it to reconnect.",
+    workspace_paused:
+      "The workspace was paused, which closed the terminal. Resume it to open one again.",
     signed_out: "You signed out of rcman, which closed the terminal.",
     not_allowed: "You are no longer allowed into rcman, which closed the terminal.",
     service_closing: "rcman is restarting, which closed the terminal.",
@@ -504,6 +531,8 @@ export const m = {
     "workspace.rebuild": "Asked for a workspace to be rebuilt",
     "workspace.stop": "Stopped a workspace",
     "workspace.start": "Started a workspace",
+    "workspace.pause": "Paused a workspace",
+    "workspace.resume": "Resumed a workspace",
     "workspace.files.download": "Downloaded from a workspace",
     "workspace.files.upload": "Uploaded to a workspace",
     "server.start": "Started a server",
@@ -561,6 +590,7 @@ export const m = {
     workspace_gone: "Its workspace was deleted or is no longer ready",
     workspace_rebuilding: "Its workspace was being rebuilt",
     workspace_stopped: "Its workspace was stopped",
+    workspace_paused: "Its workspace was paused",
     signed_out: "Signed out of rcman",
     service_closing: "rcman stopped",
     forwarding_off: "Port forwarding was turned off",
@@ -574,7 +604,7 @@ export const m = {
 
   everyoneTitle: "Everyone's workspaces",
   everyoneIntro:
-    "Each person's workspaces and their servers. You can stop a person's workspace; only the person it belongs to can start it again or act on it otherwise.",
+    "Each person's workspaces and their servers. You can pause, resume or stop a person's workspace; only the person it belongs to can start it again or act on it otherwise.",
   everyoneNone: "No workspaces.",
   everyoneWorkspace: "Workspace",
   everyoneNoServer: "No server",

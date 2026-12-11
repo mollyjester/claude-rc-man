@@ -66,10 +66,12 @@ Podman (`podman info`, through `as_rcman_podman`) for its OCI runtime and fails 
 with. `podman system migrate` stops every running container, so
 `check_containers_stopped_before_new_ranges`, which `main` runs before `ensure_subordinate_ids`,
 refuses (naming the containers and the remedy, and having changed nothing) when a range is to be
-added and rcman's Podman lists a running or paused container; where its socket is not there
-nothing can run, and where the ranges are in place it asks nothing. It refuses before the range
-is added, not after, because the next run decides from the files whether a range is missing, and
-would not migrate.
+added and rcman's Podman lists a running or paused container. The remedy stops rcman, which
+starts a ready workspace's container again when it starts, then `podman unpause --all` before
+`podman stop --all`, which exits 0 but leaves a paused container paused. Where its socket is not
+there nothing can run, and where the ranges are in place it asks nothing. It refuses before the
+range is added, not after, because the next run decides from the files whether a range is
+missing, and would not migrate.
 
 `ensure_limits`, after `ensure_oci_runtime`, prepares what the limits on memory, CPU and
 processes (see [runtime.md](runtime.md#limits)) need. The user manager's drop-in is in rcman's

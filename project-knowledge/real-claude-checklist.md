@@ -214,7 +214,16 @@ runuser -u rcman -- env -i PATH=/usr/bin:/bin HOME=/var/lib/rcman \
     - **A Rebuild.** The same with a Rebuild of the repository's workspace, the file removed
       first: it is there again after the Rebuild, the journal has no such line, and the images
       are still listed.
-23. **Removal, on a spare machine.** Follow
+23. **The installer's refusal before a new range, on a spare machine.** With one workspace
+    ready and another paused, take rcman's lines out of `/etc/subuid` and `/etc/subgid` and run
+    `sudo ./install.sh`: it refuses, naming both containers, and changes nothing of Podman's.
+    Run the commands it prints, as root: `podman unpause --all` resumes the paused container
+    and `podman stop --all` then stops both (`podman ps -a` as `rcman` shows both exited). Run
+    `sudo ./install.sh` again: it adds the range, and once rcman is up the ready workspace is
+    ready again and the paused one is listed as Stopped. Again with no container paused: the
+    same commands, `podman unpause --all` with nothing to resume among them, leave every
+    container exited, and write down what `podman unpause --all` prints and its exit status.
+24. **Removal, on a spare machine.** Follow
     [Removing rcman](../docs/installation.md#removing-rcman): the commands that check that
     nothing is left print nothing, Caddy restarts and still serves its other sites, and
     the packages and the operator's accounts are as they were.
@@ -226,7 +235,8 @@ manager are what is checked, and a container cannot show them. With a person
 added for the test, two workspaces of theirs with their servers running, one
 more workspace whose server is stopped on purpose, a fourth whose server was running
 when the whole workspace was stopped with its **Stop** button (it is listed as Stopped),
-and a limit set on one workspace (see [Limits](../docs/users.md#limits)):
+a fifth whose server was running when the workspace was paused with **Pause workspace** (it is
+listed as Paused), and a limit set on one workspace (see [Limits](../docs/users.md#limits)):
 
 1. **Before.** Write down what rcman's Podman lists (`podman ps` as `rcman`) and
    the sessions the account shows in claude.ai/code.
@@ -237,7 +247,9 @@ and a limit set on one workspace (see [Limits](../docs/users.md#limits)):
    servers that were running are running again, and the one stopped on purpose is
    still stopped. `podman ps` as `rcman` lists the same containers as before.
    The stopped workspace is still listed as Stopped, and its container is not
-   running (`podman ps -a` as `rcman` shows it exited).
+   running (`podman ps -a` as `rcman` shows it exited). The paused workspace is listed as
+   Stopped too, its container exited, not paused, and the journal has rcman's line that it was
+   paused and is now stopped.
 5. **The limit holds.** The workspace's limit is shown, and the unit manager has
    it again (see [Limits](runtime.md#limits)): the slice's files under `/sys/fs/cgroup` hold
    it, and they were written before the container started (their times, against the
@@ -248,7 +260,8 @@ and a limit set on one workspace (see [Limits](../docs/users.md#limits)):
    workspace is ready, its container runs, and its server is running again on the approved
    Claude Code version, with the session it had: the same session shows in claude.ai/code,
    and answers with what it held before the stop. Its `postStartCommand`, if it has one,
-   ran (see [the devcontainer guide](../docs/devcontainer.md)).
+   ran (see [the devcontainer guide](../docs/devcontainer.md)). The same for the workspace that
+   was paused: its server is running again, with its session.
 8. **The journal is clean.** `sudo journalctl -u rcman -b` shows no error.
 
 ## Servers surviving an rcman upgrade
@@ -275,6 +288,44 @@ of the default image, a container running in Docker Engine (`docker run -d`):
    images that are kept are still there, and the old nameless images that nothing is built on
    are gone. So is the old default image a workspace was first made from, once that workspace
    has a stored plan and nothing else keeps the image.
+6. **A paused workspace stays paused.** With one more workspace paused before step 2, its
+   server running when it was paused: after the upgrade it is still listed as Paused,
+   `podman ps --filter status=paused` as `rcman` still lists its container with the start time
+   written down, and the versions page still counts its server's version. **Resume workspace**
+   brings it back as in [Pausing and resuming a workspace](#pausing-and-resuming-a-workspace).
+
+## Pausing and resuming a workspace
+
+On a real machine, or a throwaway rcman on real rootless Podman: the tests' engine has no
+cgroups to freeze, so no automated test pauses a real container. With a workspace of the
+default image whose server is running, a session of it open in claude.ai/code, and in its
+**Terminal** tab a counter writing to a file (`while :; do date >> /rcman/tick; sleep 1; done &`)
+and a Docker Engine container running (`docker run -d busybox sh -c 'while :; do date; sleep 1;
+done'`):
+
+1. **Pause.** **Pause workspace** says **Pausing…**, then the workspace is listed as Paused; the
+   Terminal tab says it was paused, and the **Claude server**, **Ports** and **Files** say it is
+   paused. As `rcman`, `podman ps --filter status=paused` lists its container, and
+   `podman container inspect --format '{{.State.Status}} {{.State.Running}} {{.State.Paused}}'`
+   of it prints `paused false true`. The Monitor's **Containers** shows it Paused, its memory kept.
+2. **Resume.** **Resume workspace** says **Resuming…**, then the workspace is ready; the
+   counter's file and the Docker container's log (`docker logs`) have a gap for the pause and
+   carry on after it, and the session in claude.ai/code answers the next message.
+3. **A long pause.** Pause it again for well beyond Remote Control's keepalive, 30 minutes or
+   more, then resume it: write down what the **Claude server** card shows, and whether the
+   session in claude.ai/code answers the next message, at once or once Claude has reconnected.
+   What a person is told of a long pause in
+   [Pausing and resuming a workspace](../docs/workspaces.md#pausing-and-resuming-a-workspace)
+   follows what is seen here.
+4. **Stop and delete a paused one.** Pause it, then **Stop workspace**: it is resumed and
+   stopped, the Docker container told to stop as at any Stop, and listed as Stopped. Start it,
+   pause it, and delete it with its trash button: it goes, and `podman ps -a` as `rcman` lists
+   nothing of it.
+5. **An administrator's.** On **Everyone's workspaces**, an administrator pauses, resumes and
+   stops another person's workspace; the audit trail records `workspace.pause`,
+   `workspace.resume` and `workspace.stop` as the administrator's.
+6. **The journal is clean.** `sudo journalctl -u rcman` shows no error, and no "could not be
+   resumed" or "was not paused".
 
 ## Upgrading from the web interface
 

@@ -53,7 +53,9 @@ before.
 - **Containers**: a table of each workspace, by its name, its owner and its state,
   with what its container uses, in the same columns. A workspace its person or an
   administrator stopped is shown as Stopped (see
-  [Stopping and starting a workspace](workspaces.md#stopping-and-starting-a-workspace)).
+  [Stopping and starting a workspace](workspaces.md#stopping-and-starting-a-workspace)), and one
+  paused as Paused, with the memory it keeps (see
+  [Pausing and resuming a workspace](workspaces.md#pausing-and-resuming-a-workspace)).
   The rows are sorted by **Memory with swap**, the largest first; choosing the heading
   of **CPU**, **Memory with swap**, **Processes** or **Disk** sorts by that column, the
   largest first, and choosing it again reverses it. Rows whose figure is **Not known**

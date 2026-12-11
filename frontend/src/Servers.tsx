@@ -110,8 +110,9 @@ export type Workspace = {
   name: string;
   // The name claude.ai and the Claude app give its server, its container's hostname.
   device: string;
-  // halted: stopped by its person or an administrator, its files kept, until it is started.
-  state: "creating" | "ready" | "failed" | "deleting" | "halted";
+  // halted: stopped by its person or an administrator, its files kept, until it is started;
+  // paused: everything in its container frozen where it was, until it is resumed.
+  state: "creating" | "ready" | "failed" | "deleting" | "halted" | "paused";
   error: string | null;
   // The address it is cloned from, null for an empty one; and the steps taken while it is
   // made, one to a line, null once it is ready.
@@ -138,6 +139,11 @@ export type Workspace = {
   startable: boolean;
   stopping: boolean;
   starting: boolean;
+  // Whether it may be paused, or resumed, now, as the server judges it; and whether a Pause of it
+  // is under way.
+  pausable: boolean;
+  resumable: boolean;
+  pausing: boolean;
 };
 
 export type ForwardedPort = { port: number; label: string | null; url: string };
@@ -146,18 +152,27 @@ export type Rebuild = { state: string | null; log: string | null; error: string 
 
 // What the server reads while a rebuild replaces a workspace's container: not its server.
 export const REBUILDING = "workspace_rebuilding";
-// What it reads of a workspace stopped, being stopped or being started: not its server either.
+// What it reads of a workspace stopped, being stopped or being started, paused or being paused:
+// not its server either.
 export const STOPPED = "workspace_stopped";
-export const POWERING = [STOPPED, "workspace_stopping", "workspace_starting"];
+export const PAUSED = "workspace_paused";
+export const POWERING = [
+  STOPPED,
+  "workspace_stopping",
+  "workspace_starting",
+  PAUSED,
+  "workspace_pausing",
+];
 // The codes for a server that is not read because of what the workspace is doing, which are said
 // where it is shown and are no problem.
 export const NOT_READ = [REBUILDING, ...POWERING];
 
 // The dot a workspace carries: its server's kind, a problem where the workspace
 // failed or its server could not be read, and none otherwise, nor while a rebuild replaces
-// its container or it is being stopped or started; a stopped workspace's is not running.
+// its container or it is being stopped, started or paused; a stopped or paused workspace's is not
+// running.
 export function dotFor(workspace: Workspace): Kind | null {
-  if (workspace.state === "halted") return "stopped";
+  if (workspace.state === "halted" || workspace.state === "paused") return "stopped";
   const code = workspace.server_error?.code;
   if (code && NOT_READ.includes(code) && workspace.state !== "failed") return null;
   if (workspace.state === "failed" || workspace.server_error) return "problem";
@@ -171,6 +186,8 @@ export const WORKSPACE_KIND: Record<string, Kind> = {
   failed: "problem",
   deleting: "stopped",
   halted: "stopped",
+  // drawn as Stopped is: nothing in it runs
+  paused: "stopped",
 };
 
 // A workspace's own state as a pill, in the words of m.workspaceStates.
@@ -182,22 +199,28 @@ export function WorkspaceBadge({ state }: { state: string }) {
   );
 }
 
-// Whether a workspace is being stopped or started, which its pill says in its state's place.
-export const powering = (workspace: { stopping?: boolean; starting?: boolean }) =>
-  workspace.stopping === true || workspace.starting === true;
+// Whether a workspace is being stopped, started or paused, which its pill says in its state's
+// place.
+export const powering = (workspace: {
+  stopping?: boolean;
+  starting?: boolean;
+  pausing?: boolean;
+}) => workspace.stopping === true || workspace.starting === true || workspace.pausing === true;
 
-// A workspace's pill: Stopping or Starting, as waiting, while it is being stopped or started (a
-// Start, or a restore or a Rebuild bringing its container back), and its own state otherwise
-// (WorkspaceBadge).
+// A workspace's pill: Stopping, Starting or Pausing, as waiting, while it is being stopped, started
+// (a Start, or a restore or a Rebuild bringing its container back) or paused, and its own state
+// otherwise (WorkspaceBadge).
 export function WorkspaceStateBadge({
   workspace,
 }: {
-  workspace: { state: string; stopping?: boolean; starting?: boolean };
+  workspace: { state: string; stopping?: boolean; starting?: boolean; pausing?: boolean };
 }) {
   if (workspace.stopping === true)
     return <span className="badge badge-waiting">{m.workspacePower.stopping}</span>;
   if (workspace.starting === true)
     return <span className="badge badge-waiting">{m.workspacePower.starting}</span>;
+  if (workspace.pausing === true)
+    return <span className="badge badge-waiting">{m.workspacePower.pausing}</span>;
   return <WorkspaceBadge state={workspace.state} />;
 }
 

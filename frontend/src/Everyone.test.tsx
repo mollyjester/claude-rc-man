@@ -31,6 +31,7 @@ const PEOPLE = {
           server: server("ready", "alpha-quiet-otter"),
           claude_version: "2.1.0",
           stoppable: true,
+          pausable: true,
         }),
         workspace(2, "beta", { server: server("stopped") }),
         workspace(3, "gamma", { device: "planted-device-g" }),
@@ -80,26 +81,52 @@ test("each person's workspaces are listed with their state and session", async (
   expect(within(bob).queryAllByRole("listitem")).toEqual([]);
 });
 
-test("an administrator's one action is Stop, on a workspace that may be stopped, which sends the stop at once", async () => {
+test("an administrator's actions are Pause and Stop, on a workspace that may be paused and stopped; a paused one is resumed", async () => {
   const fake = api();
-  const stopped = { ...PEOPLE.people[0].workspaces[0], state: "halted", stoppable: false };
-  fake.routes["POST /api/workspaces/1/stop"] = () => {
+  const alpha = PEOPLE.people[0].workspaces[0];
+  // alpha as the answer to an action gives it, and as everyone is read again after it
+  const becomes = (changed: Record<string, unknown>) => () => {
+    const shown = { ...alpha, ...changed };
     const [alice, ...others] = PEOPLE.people;
-    const theirs = [stopped, ...alice.workspaces.slice(1)];
+    const theirs = [shown, ...alice.workspaces.slice(1)];
     fake.routes["GET /api/servers/everyone"] = {
       people: [{ ...alice, workspaces: theirs }, ...others],
     };
-    return { workspace: stopped };
+    return { workspace: shown };
   };
+  const paused = { state: "paused", pausable: false, resumable: true, server: null };
+  const halted = { state: "halted", stoppable: false, pausable: false, server: null };
+  fake.routes["POST /api/workspaces/1/pause"] = becomes(paused);
+  fake.routes["POST /api/workspaces/1/resume"] = becomes({});
+  fake.routes["POST /api/workspaces/1/stop"] = becomes(halted);
   renderApp("/admin/workspaces");
   const main = (await screen.findByRole("heading", { name: m.everyoneTitle })).closest("main")!;
   const alice = await person("alice@example.com");
   expect(within(main).getAllByRole("listitem").length).toBeGreaterThan(1); // positive control
   expect(within(main).queryAllByRole("link")).toEqual([]);
-  // alpha alone may be stopped, and nothing else is offered
-  const stop = within(row(alice, "alpha")).getByRole("button", { name: m.stopWorkspace });
-  expect(within(main).getAllByRole("button")).toEqual([stop]);
-  await userEvent.click(stop);
+  // alpha alone may be paused and stopped, and nothing else is offered
+  const names = () =>
+    within(main)
+      .getAllByRole("button")
+      .map((b) => b.textContent);
+  expect(names()).toEqual([m.pauseWorkspace, m.stopWorkspace]);
+
+  await userEvent.click(
+    within(row(alice, "alpha")).getByRole("button", { name: m.pauseWorkspace }),
+  );
+  await waitFor(() => expect(fake.made("POST", "/api/workspaces/1/pause")).toHaveLength(1));
+  expect(
+    await within(row(alice, "alpha")).findByText(m.workspaceStates.paused),
+  ).toBeInTheDocument();
+  expect(names()).toEqual([m.resumeWorkspace, m.stopWorkspace]);
+
+  await userEvent.click(
+    within(row(alice, "alpha")).getByRole("button", { name: m.resumeWorkspace }),
+  );
+  await waitFor(() => expect(fake.made("POST", "/api/workspaces/1/resume")).toHaveLength(1));
+  await waitFor(() => expect(names()).toEqual([m.pauseWorkspace, m.stopWorkspace]));
+
+  await userEvent.click(within(row(alice, "alpha")).getByRole("button", { name: m.stopWorkspace }));
   await waitFor(() => expect(fake.made("POST", "/api/workspaces/1/stop")).toHaveLength(1));
   expect(
     await within(row(alice, "alpha")).findByText(m.workspaceStates.halted),

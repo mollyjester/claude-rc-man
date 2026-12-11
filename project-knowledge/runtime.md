@@ -22,6 +22,13 @@ environment `podman_env` allows, never through a shell. The containers, and
 conmon and the network helper with them, live in rcman's user manager, not in
 `rcman.service`, so they outlive a restart or an upgrade of rcman.
 
+`Runtime.pausable` says whether the runtime can pause a container: `PodmanRuntime`'s `pause`,
+`unpause` and `paused` are `podman pause`, `podman unpause` and
+`container inspect --format {{.State.Paused}}`, Podman's own word, since `running` reads false
+while a container is paused. The host runtime pauses nothing: `paused` is false, and `pause` and
+`unpause` are `RuntimeFailed` (see
+[Pausing and resuming a workspace](#pausing-and-resuming-a-workspace)).
+
 `PodmanRuntime.create` makes a container with:
 
 - `--name` and `--hostname` both its name, `rcman-ws-<id>` (`container_name`); Claude Code
@@ -640,7 +647,14 @@ requests that make one at once, both use the one put in first, and the other is 
 unopened. Every close through `Workspaces.close_channel`, as a workspace's container goes or
 is replaced and as the service stops, is counted, so one made while such a close came is closed
 and not put in, and its request is refused as sent nowhere; the idle closer's closes are not
-counted. `LATENCY_P95_SECONDS` in
+counted. A Pause closes the workspace's channel before the container is paused, and again under
+the workspace's lock just before (see
+[Pausing and resuming a workspace](#pausing-and-resuming-a-workspace)): a request in flight on a
+channel whose container is paused hangs until the container is resumed or its own timeout ends
+it, and a new channel to a paused container fails at once. An exec under way outside the channel
+when the workspace is paused - a git verb's `Runtime.exec`, a folder's scan (`routers/files.py`)
+- waits likewise until its own timeout, and the process it started in the workspace carries on
+after a Resume. `LATENCY_P95_SECONDS` in
 `channel.py` is what a request may cost, which the benchmark measures and reports
 ([tests.md](tests.md#the-benchmark)); no test holds the memory the podman client of a
 channel takes.
@@ -669,6 +683,10 @@ runtime runs it itself, in a session of its own.
 - **Stopping.** A container's stop ends every exec in it, a stream's among them; the host
   runtime registers each stream beside its channels, and its stop kills their process groups
   too (`_end_channels`).
+- **Pausing.** A container's pause freezes every exec in it, so a Pause ends every stream of the
+  workspace first (`on_pausing`, transfers.py's `end_all`, `workspace_paused`), and none starts
+  while it is being paused or is paused (`_still_ready`). A new exec in a paused container fails
+  at once.
 - **Idle.** `Stream.read` waits at most the seconds it is given for a byte, and `Stream.write`
   as long for the program to take one (`TransferIdle`). A read or a write holds its pipe while
   it uses it, and `end` closes each only once none does, so neither uses a descriptor closed or
@@ -793,6 +811,10 @@ runtime - and rcman adds no restriction and takes none away.
   with `workspace_stopped` (see
   [Stopping and starting a workspace](#stopping-and-starting-a-workspace)); the stop ends what
   is left, and the tmpfs that holds the pidfiles goes with it.
+- **Pausing.** A Pause calls `on_pausing` before the container is paused, which ends the
+  terminal with `workspace_paused`, its session included, while the container still runs (see
+  [Pausing and resuming a workspace](#pausing-and-resuming-a-workspace)); no terminal opens on a
+  paused workspace.
 - **Deleting.** `_remove` calls `on_removing` before the container goes, which ends the
   workspace's terminal through its channel; on the host runtime, whose removal ends only tmux
   and the channels' shells, that is what ends the terminal's shell.
@@ -902,12 +924,13 @@ this is the transport, and what cleans up after it.
   workspace's lock, and a restore's one of the restore's places. `Workspaces.sweep_forwards`
   sweeps a workspace whose container is there and runs, logging a failure and never raising: in
   `_remove` before the container goes, in `_switch` before a rebuild replaces the container, in a
-  Stop before the container stops, and in `_restore_workspace` for a container that kept running
-  and for one it started; and the
+  Stop before the container stops, in a Pause before the container is paused, and in
+  `_restore_workspace` for a container that kept running and for one it started; and the
   forwarding server sweeps every workspace it started a relay in as it stops, after closing its
   relays and before the channels close. A sweep ends every relay of its workspace: in `_remove`
   and `_switch` the workspace's forward sessions have been ended just before (`on_removing`,
-  `on_rebuilding`), and in a Stop by `on_stopping`; at the restore none can have started. A server's stop sweeps nothing:
+  `on_rebuilding`), in a Stop by `on_stopping` and in a Pause by `on_pausing`; at the restore
+  none can have started. A server's stop sweeps nothing:
   forwarding follows the container, whose apps a server's stop leaves running. On the host
   runtime, whose removal ends no relay, the sweep is what ends one.
 
@@ -1154,8 +1177,10 @@ the volume; it shares their smaller steps (`_read_plan`, `_pulled`, `_built`,
 - **Admission.** `rebuild_refusal` is the one test, which the listing's `rebuildable` uses too:
   refused while an upgrade of rcman is under way (`rcman_upgrading`), before the restore is
   done (`rcman_starting`), while the workspace is being made or deleted (`workspace_not_ready`),
-  while it is being stopped or started (`workspace_stopping`, `workspace_starting`; see
-  [Stopping and starting a workspace](#stopping-and-starting-a-workspace)), or
+  while it is being stopped, started or paused (`workspace_stopping`, `workspace_starting`,
+  `workspace_pausing`; see
+  [Stopping and starting a workspace](#stopping-and-starting-a-workspace)), while it is paused
+  (`workspace_paused`; see [Pausing and resuming a workspace](#pausing-and-resuming-a-workspace)), or
   anything works on it (`_working`, `_making`, a `rebuild_state` set: `workspace_rebuilding`); a
   ready workspace needs a `source` (`rebuild_empty`) and its container (`rebuild_no_container`,
   from `Runtime.exists`); a stopped one a `source` and its volume, and is started first (see
@@ -1271,8 +1296,8 @@ are kept.
 - **Admission.** `_power_refusal` is the one test, which the listing's `stoppable` and
   `startable` use too, from the row and this process alone: refused while an upgrade of rcman is
   under way (`rcman_upgrading`), before the restore is done (`rcman_starting`), for a Start while
-  the instructions for Claude are missing from the tools, for a workspace that is not `ready` or
-  `halted` (`workspace_not_ready`), while a Stop of it is under way or it is being started
+  the instructions for Claude are missing from the tools, for a workspace that is not `ready`,
+  `halted` or `paused` (`workspace_not_ready`), while a Stop of it is under way or it is being started
   (`workspace_stopping`, `workspace_starting`, looked at before what follows, as a Start's own
   thread, or a Rebuild's bringing a stopped workspace back, works on the workspace), while it
   is rebuilt or anything else works on it (`workspace_rebuilding`), and for a Stop of a stopped
@@ -1341,6 +1366,75 @@ are kept.
   a Start of their workspaces under way (`_wait_while_made`), which ends having found the
   workspace gone.
 - **Limits.** Stopping and starting change no limit: the slices stay as they are set.
+- **A paused workspace** may be stopped: the Stop resumes its container first, under the
+  workspace's lock (`_unpaused`), since neither the server's Stop, an exec, nor `Runtime.stop`
+  reaches a paused container (Podman refuses to stop one), and writes the row `ready`, then goes
+  on as for any other. One that cannot be resumed is stopped no further: the row stays `paused`,
+  and the Stop is `workspace_resume_failed`. `_known_down` takes a paused container for one that
+  is not down, so a frozen workspace is never written stopped.
+
+## Pausing and resuming a workspace
+
+`Workspaces.pause` and `Workspaces.resume` (`POST /api/workspaces/{id}/pause` and `/resume`, see
+[backend.md](backend.md#workspaces-and-servers)) freeze every process in a workspace's container
+where it is, and let it go on. A paused workspace is the state `paused` (`PAUSED`; the page says
+Paused): its server is neither stopped nor read, and keeps `wanted`, its sessions and its
+`claude_version`, which stays pinned (`pinned_servers` counts a paused row with a version, so no
+prune removes it); what it holds in memory stays held, and it uses no CPU. Only a runtime that
+can pause one offers it (`Runtime.pausable`): Podman's, by `podman pause` and `podman unpause`,
+whose own word `{{.State.Paused}}` is `Runtime.paused`, since Podman says a paused container is
+not running; not the host runtime, whose Pause is `workspace_not_pausable`.
+
+- **Admission.** `_power_refusal(PAUSE)`, as for a Stop (see
+  [Stopping and starting a workspace](#stopping-and-starting-a-workspace)), refuses besides a
+  runtime that cannot pause, a workspace being paused (`workspace_pausing`), a stopped one
+  (`workspace_stopped`) and a paused one (`workspace_paused`); it is asked before any lock, and
+  again under `_images_lock` and then the workspace's lock, so that an upgrade's admission and a
+  Pause each see the other.
+- **Pause.** The admission puts the workspace in `_pausing` (under `_lock`) until the Pause is
+  done: `ready()` and `_still_ready` refuse `workspace_pausing`, the listing reads no server for
+  it and says `pausing`, a forwarded port refuses (`Forwarding._open`), `devcontainer_changed`
+  reads nothing, and the terminal's revocation look ends with `workspace_paused`
+  (`paused_or_pausing`). Without the lock, each step logged on failure: `on_pausing`
+  (terminals.py ends the terminal, as a Stop does, forward.py the forward sessions, transfers.py
+  the downloads and uploads, each with `workspace_paused`), `sweep_forwards`, and the channel
+  closed. Under the lock, the row is read again, and one deleted meanwhile is
+  `workspace_not_found`, nothing paused; the channel is closed again, as a request let in before
+  the admission may have opened one since, which would freeze with the container until its own
+  timeout; and `Runtime.pause`. The row is written `paused` only once `Runtime.paused` says so;
+  otherwise it stays `ready` and the Pause is `workspace_pause_failed`. The server is not stopped.
+- **Resume.** `_power_refusal(RESUME)` lets through only a paused workspace
+  (`workspace_not_paused`), not before the restore is done, nor while a Stop or a Pause of it is
+  under way. It is not refused while rcman is upgraded, and may run during the upgrade, which
+  `close` does not wait for: an unpause either happened or did not, and the restore after the
+  restart follows the container's state (a paused row whose container runs is ready again, one
+  still paused stays paused). Under `_images_lock` and the workspace's lock
+  throughout: `Runtime.unpause`, and the row written `ready` once the container runs and is not
+  paused, or left `paused` with `workspace_resume_failed`. The channel opens again when it is
+  next needed, and the server, which never stopped, is read again.
+- **While it is paused** a server's verbs, git, the files and the terminal are refused
+  (`workspace_paused`), and so are a Start and a Pause of it (`workspace_paused`) and a Rebuild
+  (`_rebuild_refusal_by_row`); a Stop and a Delete resume it first. The listing gives
+  `server_error` `workspace_paused` and the row's `claude_version`, `stoppable` and `resumable`.
+- **Deleting** resumes it first, as far as it can (`_remove`, `_unpaused`): a new exec in a paused
+  container fails at once, and the terminal and transfers are ended through the channel; the
+  removal by force works on a paused container all the same.
+- **Sign-out.** A paused workspace's server, or one being paused, counts as running (`running`),
+  unread, as a read begun during a Pause would freeze with the container. A sign-out
+  that does not keep sessions resumes each of the person's paused workspaces with a server first
+  (`resume_paused`, before the person's lock: a Resume takes the images' lock, which is never
+  taken inside a person's), and then stops the running servers.
+- **Restore** reads the container's real state (`_restore_paused`): a `paused` row whose
+  container is still paused, as a restart or an upgrade of rcman leaves it, is left as it is,
+  nothing reached in it; one whose container runs is `ready` again, brought back as one that
+  kept running; one whose container is stopped or lost, as a restart of the machine leaves it
+  (the container then reads exited), is written `halted`, its `claude_version` cleared, with an
+  info line in the journal, and a Start brings it back. A `ready` row whose container is paused
+  is written `paused`, the container's state looked at before whether it runs; a `halted` row
+  whose container is paused has its Stop honoured: the container is resumed, its Docker daemons
+  ended (`_stop_daemons`) and the container stopped, with a warning in the journal
+  (`_restore_halted`).
+- **Limits.** Pausing and resuming change no limit.
 
 ## The workspaces' condition
 
@@ -1362,8 +1456,9 @@ waiters look for different things). It guards:
 - `_bringing_up`, the threads starting a workspace: a Start's bringing it up, and a restore's
   or a Rebuild's bringing its container back (see
   [Stopping and starting a workspace](#stopping-and-starting-a-workspace)). `_stopping`, the
-  workspaces a Stop is under way for, is under `_lock`, and a Stop tells `_changed` as it ends,
-  for a person's deletion that waits for it.
+  workspaces a Stop is under way for, and `_pausing`, those a Pause is (see
+  [Pausing and resuming a workspace](#pausing-and-resuming-a-workspace)), are under `_lock`, and
+  a Stop and a Pause tell `_changed` as they end, for a person's deletion that waits for them.
 
 A thread that makes or rebuilds a workspace has two marks: it counts as making it while its
 `_Made` is in `_making` (under `_lock`), which `_being_made`, `delete`, the collection and
@@ -1383,9 +1478,10 @@ and that a workspace made ready leaves no mark.
 **`close`**, rcman's shutdown, sets `_closing` and waits on `_changed`, `CLOSE_WITHIN_SECONDS` in
 all, for the restore and its tasks, the making and rebuilding threads, the put-backs, the
 threads starting a workspace, a restore's or a Rebuild's bringing its container back among
-them, and the Stops under way (`_stopping`, read under `_lock`); then it closes every channel.
-What has not ended by then is said in the journal, the workspaces still marked in
-`_bringing_up` under "being started", and left to the next start. Restore stops between steps,
+them, and the Stops and Pauses under way (`_stopping` and `_pausing`, read under `_lock`); then
+it closes every channel. What has not ended by then is said in the journal, the workspaces still
+marked in `_bringing_up` under "being started", those in `_stopping` under "being stopped" and
+those in `_pausing` under "being paused", and left to the next start. Restore stops between steps,
 but a step under way is not cut short: a repository's lifecycle command, a pull or a server's
 start goes on, so one that hangs makes a shutdown wait the whole deadline. A workspace deleted
 while its build waited for a place is removed during the shutdown, and finished by the next
@@ -1394,8 +1490,9 @@ restore if close gives up first. No put-back starts once rcman is closing.
 ## What rcman keeps, and brings back
 
 The `workspaces` table (`backend/rcman/db.py`) holds each workspace's state —
-`creating`, `ready`, `failed`, `deleting` or `halted` (stopped by its person, see
-[Stopping and starting a workspace](#stopping-and-starting-a-workspace)) — and what should run: whether a
+`creating`, `ready`, `failed`, `deleting`, `halted` (stopped by its person, see
+[Stopping and starting a workspace](#stopping-and-starting-a-workspace)) or `paused` (see
+[Pausing and resuming a workspace](#pausing-and-resuming-a-workspace)) — and what should run: whether a
 server is recorded in it (from its start until it is forgotten), whether it
 should be running (`wanted`: set by a start or resume, cleared by a stop), and
 the prefix it was started with.
@@ -1442,7 +1539,9 @@ the prefix it was started with.
   again, whatever it had done: the person deletes it and decides); settles a rebuild a restart
   cut short (see [Rebuilding](#rebuilding), Restarts); brings a `halted` workspace whose container
   runs back as a `ready` one, and leaves one whose container is stopped or lost as it is (see
-  [Stopping and starting a workspace](#stopping-and-starting-a-workspace)); makes again a `ready`
+  [Stopping and starting a workspace](#stopping-and-starting-a-workspace)); leaves a `paused`
+  workspace whose container is still paused as it is, and writes one whose container stopped
+  `halted` (see [Pausing and resuming a workspace](#pausing-and-resuming-a-workspace)); makes again a `ready`
   workspace whose container is gone, from its stored plan if it has one, and starts one that
   is stopped, and runs the plan's `postStartCommand` after either, the workspace being started
   meanwhile, as at a Start (see
