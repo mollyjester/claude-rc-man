@@ -104,6 +104,8 @@ MESSAGES = {
     "file_not_found": "There is nothing at that path.",
     "not_a_folder": "That is not a folder.",
     "not_a_file": "That is neither a file nor a folder, so it cannot be downloaded.",
+    "not_openable": "Only a file can be opened.",
+    "file_too_big_to_open": "The file is larger than one opened as text may be.",
     "folder_too_big": "The folder is larger than a zip download may be.",
     "folder_unreadable": "Something in the folder cannot be read, so it cannot be zipped.",
     "folder_scan_timeout": (
@@ -701,6 +703,8 @@ STATUS = {
     "file_not_found": 404,
     "not_a_folder": 400,
     "not_a_file": 400,
+    "not_openable": 400,
+    "file_too_big_to_open": 413,
     "folder_too_big": 413,
     "folder_unreadable": 409,
     "folder_scan_timeout": 504,

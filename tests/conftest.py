@@ -10,6 +10,7 @@ from pathlib import Path
 pytest_plugins = ["pytester", "tests.time_doubles"]
 
 import pytest  # noqa: E402
+from rcman.files_settings import DEFAULTS as files_defaults  # noqa: E402
 from rcman.forwarding_settings import DEFAULTS as forwarding_defaults  # noqa: E402
 from rcman.monitor import DEFAULTS as monitor_defaults  # noqa: E402
 
@@ -560,6 +561,7 @@ CALLS = {
     ("GET", "/api/workspaces/{workspace}/files"): {"params": {"path": "work"}},
     ("GET", "/api/workspaces/{workspace}/files/download/check"): {"params": {"path": "work"}},
     ("GET", "/api/workspaces/{workspace}/files/download"): {"params": {"path": "work"}},
+    ("GET", "/api/workspaces/{workspace}/files/open"): {"params": {"path": "work/x.txt"}},
     ("PUT", "/api/workspaces/{workspace}/files"): {
         "params": {"path": "work", "name": "x.txt"},
         "content": b"x",
@@ -573,6 +575,7 @@ CALLS = {
     ("GET", "/api/shared/files"): {"params": {"path": ""}},
     ("GET", "/api/shared/files/download/check"): {"params": {"path": "x.txt"}},
     ("GET", "/api/shared/files/download"): {"params": {"path": "x.txt"}},
+    ("GET", "/api/shared/files/open"): {"params": {"path": "x.txt"}},
     ("PUT", "/api/shared/files"): {"params": {"path": "", "name": "x.txt"}, "content": b"x"},
     ("POST", "/api/shared/files/download/check"): {"json": {"path": "", "names": ["x.txt"]}},
     ("POST", "/api/shared/files/delete"): {"json": {"path": "", "names": ["x.txt"]}},
@@ -627,8 +630,8 @@ CALLS = {
     # the forwarding defaults, from its settings model
     ("PUT", "/api/forwarding/settings"): {"json": forwarding_defaults.model_dump()},
     ("GET", "/api/files/settings"): {},
-    # no limit on a folder's download, the default
-    ("PUT", "/api/files/settings"): {"json": {"folder_download_limit_mb": 0}},
+    # the files settings' defaults, from their settings model
+    ("PUT", "/api/files/settings"): {"json": files_defaults.model_dump()},
     ("GET", "/api/microsoft/settings"): {},
     # Microsoft sign-in left off, with nothing configured
     ("PUT", "/api/microsoft/settings"): {

@@ -182,7 +182,7 @@ export const m = {
   tabFiles: "Files",
 
   // The Files tab: a workspace's files, from the top of its volume down, or the shared space's, to
-  // download, upload and delete.
+  // download, open, upload and delete.
   // The crumbs' name, and the name of their first part, the top.
   filesPath: "Folder",
   filesTop: FILES_TOP,
@@ -240,6 +240,15 @@ export const m = {
   filesGoUp: "Go back to a folder above.",
   // A row's Download while rcman looks before the download starts.
   filesPreparing: "Preparing…",
+  // A file opened over the page, under its name.
+  filesOpening: "Opening…",
+  filesOpenDownload: "Download",
+  filesOpenEmpty: "This file is empty.",
+  filesOpenTooBig: (limit: string) =>
+    `This file is larger than the ${limit} that can be opened as text. Download it instead.`,
+  filesOpenCut:
+    "The file could not be read whole. It may have changed, or the workspace may not be allowed to read it.",
+  filesOpenNoImage: "This image cannot be shown. Download it instead.",
   filesTooBig: (name: string, size: string, limit: string) =>
     `${name} is ${size}. Folders up to ${limit} can be downloaded.`,
   filesUnreadable: (name: string, path: string) =>
@@ -309,6 +318,15 @@ export const m = {
     service_closing: "rcman is restarting, which closed the terminal.",
   } as Record<string, string>,
   terminalClosedOther: (reason: string) => `The terminal was closed: ${reason}.`,
+  // Copying all it holds, and what became of it.
+  terminalCopy: "Copy terminal contents",
+  terminalCopied: (lines: string, screenOnly: boolean) =>
+    `Copied ${lines === "1" ? "1 line" : `${lines} lines`}${
+      screenOnly ? ", the screen only: a full-screen program keeps no history here." : "."
+    }`,
+  terminalCopyNothing: "There is nothing to copy.",
+  terminalCopyRefused:
+    "Your browser did not allow copying. Allow this site to use the clipboard, then copy again.",
   // Its special keys: the bar's button, which says what is held, and the panel it opens.
   terminalKeys: "Special keys",
   terminalKeysHeld: (names: string) => `Special keys, ${names} held`,
@@ -1009,9 +1027,10 @@ export const m = {
   forwardingSave: "Save port forwarding settings",
   forwardingSaved: "Port forwarding settings saved.",
   filesTitle: "Files",
-  filesLine: "What people can download from their workspaces and the shared space.",
+  filesLine: "What people can download and open from their workspaces and the shared space.",
   filesFolderLimit: "Largest zip download (MB)",
   filesFolderLimitHelp: "0 means no limit.",
+  filesTextLimit: "Largest file opened as text (KB)",
   filesSave: "Save files settings",
   filesSaved: "Files settings saved.",
   microsoftTitle: "Microsoft sign-in",

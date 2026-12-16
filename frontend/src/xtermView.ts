@@ -5,7 +5,9 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 
 import type { Size } from "./terminalSocket";
+import { type Contents, contentsOf } from "./terminalText";
 import type { TerminalTheme } from "./terminalTheme";
+import { scrollByTouch } from "./touchScroll";
 
 export interface XtermView {
   // What the shell printed, as bytes.
@@ -27,6 +29,8 @@ export interface XtermView {
   // Text pasted, as xterm.js's own paste handler sends it (bracketed where the shell asked),
   // handed on to onData's listeners at once, and dropped while input is not taken.
   paste(text: string): void;
+  // All it holds as text: the history and the screen, or a full-screen program's screen alone.
+  contents(): Contents;
   // Clears the screen, for a new shell.
   reset(): void;
   focus(): void;
@@ -46,6 +50,8 @@ export function createXtermView(element: HTMLElement, theme: TerminalTheme): Xte
   const fitAddon = new FitAddon();
   terminal.loadAddon(fitAddon);
   terminal.open(element);
+  // its own element, which dispose() takes off the page, the listeners with it
+  if (terminal.element) scrollByTouch(terminal, terminal.element);
   return {
     write: (data) => terminal.write(data),
     onData: (listener) => void terminal.onData(listener),
@@ -64,6 +70,7 @@ export function createXtermView(element: HTMLElement, theme: TerminalTheme): Xte
     input: (data) => terminal.input(data, true),
     applicationCursorKeys: () => terminal.modes.applicationCursorKeysMode,
     paste: (text) => terminal.paste(text),
+    contents: () => contentsOf(terminal),
     reset: () => terminal.reset(),
     focus: () => terminal.focus(),
     dispose: () => terminal.dispose(),

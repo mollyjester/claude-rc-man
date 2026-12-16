@@ -135,7 +135,7 @@ value, or `none` for no limit; an option left out leaves that limit as it is.
   a full limit never stops anyone signing out. The container that keeps the
   [shared space](workspaces.md#shared) has fixed limits of its own (`SHARED_LIMITS` in
   `backend/rcman/limits.py`) and counts against nobody's. Where it runs out of memory, the
-  largest program in it is ended: a download, an upload or a delete under way there fails, or the
+  largest program in it is ended: what the [Files](workspaces.md#files) tab is doing there fails, or the
   container ends and rcman soon makes it again, with every file kept. Disk and I/O cannot be limited, the
   shared space's included.
   The network helper of each workspace is outside every limit. Where no limit

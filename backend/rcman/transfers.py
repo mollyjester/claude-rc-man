@@ -1,6 +1,6 @@
-"""The downloads, uploads and deletes under way: each a stream (runtime.py ``Runtime.stream``) in
-a *place*, a workspace or the shared space, let through by admission, and ended in it however it
-ends.
+"""The downloads, files being opened, uploads and deletes under way: each a stream (runtime.py
+``Runtime.stream``) in a *place*, a workspace or the shared space, let through by admission, and
+ended in it however it ends.
 
 **A place** (``Place``) is where files are reached: its container and layout, and how what is in it
 is asked and ended. A workspace's goes through the workspace's channel; the shared space's

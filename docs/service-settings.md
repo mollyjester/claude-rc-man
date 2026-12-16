@@ -49,13 +49,19 @@ than the absolute lifetime. The defaults, and the shortest and longest each take
 
 ## Files
 
-What may be downloaded from the files of a workspace and from the shared space (see
-[Files](workspaces.md#files)): **Largest zip download (MB)**, the most that may go into one zip,
-in megabytes of a million bytes, a whole number, where 0 means no limit. It holds for a folder,
-and for the total of several files and folders downloaded together. A single file's download is
-never limited. What is over the limit is refused before anything downloads, with its size and the
-limit. The default, and the largest value it
-takes, are in `backend/rcman/files_settings.py`. Saving it is recorded in the
+What may be downloaded and opened from the files of a workspace and from the shared space (see
+[Files](workspaces.md#files)):
+
+- **Largest zip download (MB)**, the most that may go into one zip, in megabytes of a million
+  bytes, where 0 means no limit. It holds for a folder, and for the total of several files and
+  folders downloaded together. A single file's download is never limited. What is over the limit is
+  refused before anything downloads, with its size and the limit.
+- **Largest file opened as text (KB)**, the largest file the page shows as text, in kilobytes of a
+  thousand bytes. A larger one is refused with the limit, and can still be downloaded. Images are opened whatever their size. The larger the limit, the longer a phone takes
+  to show such a file.
+
+Both are whole numbers. The defaults, and the smallest and largest values each takes, are in
+`backend/rcman/files_settings.py`. Saving them is recorded in the
 [audit trail](audit.md) as `files.settings`.
 
 ## Microsoft sign-in

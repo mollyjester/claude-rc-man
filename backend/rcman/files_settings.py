@@ -1,7 +1,8 @@
 """The settings of the Files tab, for administrators (routers/files_settings.py, the Service
-settings page): the largest zip a person may download there, of a folder or of entries chosen
-together (routers/files.py), from a workspace or the shared space, in decimal megabytes (10**6
-bytes), 0 for no limit. A single file's download is never limited.
+settings page), for a workspace's files and the shared space's (routers/files.py): the largest zip
+a person may download, of a folder or of entries chosen together, in decimal megabytes (10**6
+bytes), 0 for no limit; and the largest file opened as text in the page, in thousands of bytes. A
+single file's download is never limited, nor is an image opened.
 
 They are kept in the table ``files_settings``, one row (``id = 1``) the first save makes; no row
 is ``DEFAULTS``.
@@ -20,10 +21,12 @@ from rcman import db
 
 FOLDER_LIMIT_MB_MAX = 1_000_000
 MEGABYTE = 10**6
+OPEN_TEXT_LIMIT_KB_MAX = 5000
+KILOBYTE = 1000
 
 
 class FilesSettings(BaseModel):
-    """What may be downloaded in the Files tab. Every one is sent on a save."""
+    """What may be downloaded and opened in the Files tab. Every one is sent on a save."""
 
     folder_download_limit_mb: Annotated[
         StrictInt,
@@ -35,28 +38,46 @@ class FilesSettings(BaseModel):
             "no limit.",
         ),
     ]
+    open_text_limit_kb: Annotated[
+        StrictInt,
+        Field(
+            ge=1,
+            le=OPEN_TEXT_LIMIT_KB_MAX,
+            description="The largest file opened as text in the page, in thousands of bytes; an "
+            "image is opened whatever its size.",
+        ),
+    ]
 
     @property
     def folder_limit_bytes(self) -> int:
-        """The limit in bytes, 0 for none."""
+        """The limit on a zip in bytes, 0 for none."""
         return self.folder_download_limit_mb * MEGABYTE
 
+    @property
+    def open_text_limit_bytes(self) -> int:
+        """The limit on a file opened as text, in bytes."""
+        return self.open_text_limit_kb * KILOBYTE
 
-DEFAULTS = FilesSettings(folder_download_limit_mb=0)
+
+DEFAULTS = FilesSettings(folder_download_limit_mb=0, open_text_limit_kb=512)
 
 
 def read_settings(con: sqlite3.Connection) -> FilesSettings:
     """The settings saved, or ``DEFAULTS`` where none are."""
-    row = con.execute("select folder_download_limit_mb from files_settings where id = 1").fetchone()
-    return DEFAULTS if row is None else FilesSettings(folder_download_limit_mb=row[0])
+    row = con.execute(
+        "select folder_download_limit_mb, open_text_limit_kb from files_settings where id = 1"
+    ).fetchone()
+    return DEFAULTS if row is None else FilesSettings(**dict(row))
 
 
 def write_settings(con: sqlite3.Connection, settings: FilesSettings) -> None:
     """Save the whole set, over any saved before."""
     con.execute(
-        "insert into files_settings (id, folder_download_limit_mb) values (1, ?) on conflict (id) "
-        "do update set folder_download_limit_mb = excluded.folder_download_limit_mb",
-        (settings.folder_download_limit_mb,),
+        "insert into files_settings (id, folder_download_limit_mb, open_text_limit_kb) "
+        "values (1, :folder_download_limit_mb, :open_text_limit_kb) on conflict (id) do update "
+        "set folder_download_limit_mb = excluded.folder_download_limit_mb, "
+        "open_text_limit_kb = excluded.open_text_limit_kb",
+        settings.model_dump(),
     )
     con.commit()
 

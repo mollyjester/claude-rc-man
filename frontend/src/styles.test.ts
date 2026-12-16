@@ -328,8 +328,11 @@ function plainRules(css: string): [string, Map<string, string>][] {
   );
 }
 
-// What sets a minimum height outside the touch screen's rules that is not a target, and why.
+// What sets a minimum height outside the touch screen's rules that is not a target of that
+// height, and why.
 const NOT_PRESSED: Record<string, string> = {
+  "button.entry-name":
+    "a file's name in the Files tab, pressed by its box over the row (::after), as high as the row",
   ".sync": "the ahead and behind counts beside Push, which say and do nothing",
   ".badge": "a state's pill, which says and does nothing",
   ".shell": "the frame of every page, as high as the window",

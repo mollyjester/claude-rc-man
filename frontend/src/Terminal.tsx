@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { type ApiError, api, problemFrom, UNREACHABLE } from "./api";
 import { browser } from "./browser";
 import { noteFailure, PAGE_ERROR } from "./clientErrors";
+import { formatCount } from "./format";
+import { CopyIcon } from "./Icons";
 import { m } from "./messages";
 import { ProblemView } from "./ProblemView";
 import { TerminalKeys } from "./TerminalKeys";
@@ -47,6 +49,8 @@ const REFUSED_AGAIN = new Set([
 ]);
 
 const CONNECTING: Phase = { kind: "connecting" };
+// How long the bar says what became of a copy, before it says how the terminal stands again.
+const COPY_SAID_MS = 5000;
 const encoder = new TextEncoder();
 
 // Bytes xterm.js hands on in a string, one to each character, as some mouse reports are.
@@ -87,7 +91,9 @@ function closedWith(code: number): Closed {
 // onFailure asks the page to refresh, which shows whether rcman is not reached or the
 // sign-in has ended; so does a close after which rcman would refuse another. While connected,
 // the bar offers the special keys (src/TerminalKeys.tsx), whose Shift, Ctrl and Alt go with the
-// next key typed on the device's own keyboard too. The screen is
+// next key typed on the device's own keyboard too. Before them, and once closed too, it offers to
+// copy all the screen holds, and says what became of it in place of how the terminal stands,
+// for a moment. The screen is
 // fitted when `shown` and whenever its box changes size, and its colours read again when
 // the colour scheme changes.
 export function Terminal({
@@ -170,8 +176,8 @@ export function Terminal({
     // what xterm.js sends of its own goes as it is: a paste, which the screen takes from
     // xterm.js in the capture phase and hands to its paste() itself, so that what that sends,
     // at once, is known (`pasting`), and a focus or mouse report. An arrow xterm.js sends for
-    // the mouse wheel on the alternate screen, where no program asked for the mouse, cannot be
-    // told from a typed one, and takes what is held.
+    // the mouse wheel, or a finger's drag, on the alternate screen, where no program asked for
+    // the mouse, cannot be told from a typed one, and takes what is held.
     let pasting = false;
     const onPaste = (event: ClipboardEvent) => {
       event.preventDefault();
@@ -289,6 +295,31 @@ export function Terminal({
     view.current?.focus();
   }
 
+  // What became of the last copy, and how the terminal stood then: it is said only while that
+  // holds, and for a moment.
+  const [copied, setCopied] = useState<{ said: string; phase: Phase } | null>(null);
+  useEffect(() => {
+    if (!copied) return;
+    const over = setTimeout(() => setCopied(null), COPY_SAID_MS);
+    return () => clearTimeout(over);
+  }, [copied]);
+
+  // The text is read and handed over within the press, without which a browser refuses the
+  // clipboard. A page not served over HTTPS has no clipboard, which is said as a refusal is.
+  async function copy() {
+    if (!view.current) return;
+    setCopied(null); // so that the same words said again are announced again
+    const { text, screenOnly } = view.current.contents();
+    let said = m.terminalCopyNothing;
+    try {
+      await (text === "" ? null : navigator.clipboard.writeText(text));
+      if (text !== "") said = m.terminalCopied(formatCount(text.split("\n").length), screenOnly);
+    } catch {
+      said = m.terminalCopyRefused;
+    }
+    setCopied({ said, phase });
+  }
+
   // Shown again, the screen may have another size than when it was hidden.
   useEffect(() => {
     if (shown) fit.current();
@@ -311,6 +342,7 @@ export function Terminal({
         : phase.kind === "unloaded" || (phase.kind === "closed" && phase.problem)
           ? "problem"
           : "stopped";
+  const outcome = copied?.phase === phase ? copied.said : null;
   // The card is .terminal-card, never .terminal: xterm.js puts the class terminal on its own
   // element, and rcman's rules never name a class xterm.js uses.
   return (
@@ -318,11 +350,23 @@ export function Terminal({
       <div className="terminal-bar">
         <span className={`dot dot-${kind}`} aria-hidden="true" />
         <p role="status">
-          {phase.kind === "connecting" && m.terminalConnecting}
-          {phase.kind === "unloaded" && m.terminalNotLoaded}
-          {phase.kind === "connected" && m.terminalConnected}
-          {phase.kind === "closed" && phase.said}
+          {outcome}
+          {!outcome && phase.kind === "connecting" && m.terminalConnecting}
+          {!outcome && phase.kind === "unloaded" && m.terminalNotLoaded}
+          {!outcome && phase.kind === "connected" && m.terminalConnected}
+          {!outcome && phase.kind === "closed" && phase.said}
         </p>
+        {(phase.kind === "connected" || phase.kind === "closed") && (
+          <button
+            type="button"
+            className="subtle icon-button"
+            aria-label={m.terminalCopy}
+            title={m.terminalCopy}
+            onClick={copy}
+          >
+            <CopyIcon />
+          </button>
+        )}
         {phase.kind === "connected" && (
           <TerminalKeys held={held} onHold={hold} onKey={pressKey} onSend={sendText} />
         )}

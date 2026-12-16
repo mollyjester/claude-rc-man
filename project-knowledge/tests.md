@@ -520,7 +520,10 @@ at, and asserts nothing. What only a browser could check is given up:
   page, and a tab left and shown again fitted to its screen; its last row whole above the
   card's border, and the special keys' pop-up, where it is placed, that nothing clips it, that
   it is drawn over the screen and how it takes a touch, which only `make screenshot`'s
-  `terminal` and `terminal-keys` states show;
+  `terminal` and `terminal-keys` states show; and scrolling it with a finger: whether the page
+  stays still or scrolls, a tap, a pinch, a sideways drag and the terminal's own scrollbar, and
+  what a full-screen program or one that asked for the mouse makes of the wheel's steps, since
+  `frontend/src/terminalScreen.test.ts` drives a terminal that is never drawn with made-up touches;
 - the workspaces in a browser against the real backend: a workspace made and ready, its device
   name in its row and its panel and its address opening it again; one made from a repository's
   address, named after it, showing its branch; New workspace as a modal dialog, focus in its
@@ -571,7 +574,8 @@ author or a token among them; focus, Escape, outside presses and the keyboard an
 the drawer, the tabs, the switcher and after each action among them; what a page shows but does
 not do, its layout, classes but which button leads, a button busy, and the drawer open; headers,
 help lines, pills, dots and live regions; how often a page polls and an older answer dropped;
-the terminal's other close reasons, its fitting, colours and strict mode; the special keys'
+the terminal's other close reasons, its fitting, colours and strict mode; what a copy says but
+how many lines it took, and that it goes after a moment; the special keys'
 other keys and combinations, a held modifier let go by a second press or by the connection
 ending, and a paste or a report passing one by; the formats but sizes
 and moments; the Monitor page's History card but for the one format of a chart's times it tests
@@ -650,7 +654,9 @@ of Podman, `systemctl` or git and its logging, a workspace whose container could
 git's words in a failed clone with the token redacted, and a channel's open tried again on
 conmon's error among them; a workspace's log cut to its last characters; the minimums of the
 limits held to the shared rules; a person's deletion waiting on one wait with no look at the
-rows; malformed limits, pidfiles, process-table entries and terminal frames; the variants of
+rows; a file opened that grows past the limit as it is sent, or whose path comes to lead elsewhere
+between the look at it and its opening, of which the contract holds the refusal alone, and one
+closed while it loads; malformed limits, pidfiles, process-table entries and terminal frames; the variants of
 image collection; threads of one process kept apart by the file lock; and whether the Terminal
 tab's shell holds no file of rcman's.
 

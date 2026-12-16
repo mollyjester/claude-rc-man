@@ -194,6 +194,22 @@ test("leaving the workspace closes its socket and ends its screen", async () => 
   expect(sockets()).toHaveLength(1); // beta's Terminal is not opened by itself
 });
 
+// --- copying -----------------------------------------------------------------------------
+
+test("Copy, before Special keys, puts the terminal's contents on the clipboard and says so", async () => {
+  const user = userEvent.setup(); // which gives the page a clipboard
+  page();
+  const { view } = await connected();
+  view.shows = { text: "$ ls\nnotes.txt", screenOnly: false };
+  const copy = screen.getByRole("button", { name: m.terminalCopy });
+  expect(copy.nextElementSibling).toContainElement(
+    screen.getByRole("button", { name: m.terminalKeys }),
+  );
+  await user.click(copy);
+  await says(m.terminalCopied("2", false));
+  expect(await navigator.clipboard.readText()).toBe("$ ls\nnotes.txt");
+});
+
 // --- special keys ------------------------------------------------------------------------
 
 test("the special keys send what xterm sends for them, a held modifier going with the next key from the panel or the device's own keyboard", async () => {

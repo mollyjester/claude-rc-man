@@ -26,9 +26,9 @@ Implemented and tested:
   and where the cloud environment Remote Control describes to Claude differs from it.
 - **A terminal in each workspace**: a shell in the workspace's panel, as the
   container's own user, one per workspace.
-- **A workspace's files in the browser**: download a file, or a folder or several files as a zip,
-  upload files into a folder, and delete them, from the workspace's panel; and the same in the space
-  everyone shares.
+- **A workspace's files in the browser**: look at images and text, download a file, or a folder or
+  several files as a zip, upload files into a folder, and delete them, from the workspace's panel;
+  and the same in the space everyone shares.
 - **A space everyone shares**: `/shared` in every workspace, where what anyone puts is everyone's
   to read, change and delete (see [docs/workspaces.md](docs/workspaces.md#shared)).
 - **Containers in a workspace**: Podman, as `podman`, in workspaces of the

@@ -54,6 +54,17 @@ async def download(
     return await files.downloaded(request, record, place, path, selection)
 
 
+@router.get("/open", response_class=files.TransferResponse)
+async def open_file(
+    request: Request, path: FilesPath, identity: Identity = Depends(current_user)
+) -> files.TransferResponse:
+    """A file for the page to show, as of a workspace's files: an image by its name, or text
+    within the limit. Not recorded, and refused unless the browser says rcman's own pages ask
+    (``Sec-Fetch-Site: same-origin``)."""
+    place = request.app.state.shared.place(identity.person)
+    return await files.opened(request, place, identity.person, path)
+
+
 @router.put("")
 async def upload(
     request: Request,

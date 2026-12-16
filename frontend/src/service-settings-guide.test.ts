@@ -23,6 +23,7 @@ const NAMED = [
   m.forwardingAbsolute,
   m.filesTitle,
   m.filesFolderLimit,
+  m.filesTextLimit,
   m.microsoftTitle,
   m.microsoftRedirect,
   m.microsoftClientId,

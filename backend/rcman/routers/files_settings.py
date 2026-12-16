@@ -26,7 +26,8 @@ def save(
     request: Request,
     record: Record = Depends(Recorder("files.settings")),
 ) -> dict:
-    """Save the whole set of settings. They are taken up at once, by the next download's check."""
+    """Save the whole set of settings. They are taken up at once, by the next download's check
+    and the next file opened."""
     record.target = json.dumps(body.model_dump())
     request.app.state.files_settings.save(body)
     return {"settings": body.model_dump()}

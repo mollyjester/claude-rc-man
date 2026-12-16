@@ -284,6 +284,14 @@ export const ClockIcon = () => (
   </Icon>
 );
 
+// A sheet over another: copying.
+export const CopyIcon = () => (
+  <Icon>
+    <rect x="5.5" y="5.5" width="8" height="8.5" rx="1.5" />
+    <path d="M3.5 10.5A1.5 1.5 0 0 1 2.5 9V3.5A1.5 1.5 0 0 1 4 2h5a1.5 1.5 0 0 1 1.4 1" />
+  </Icon>
+);
+
 // A keyboard: its keys in two rows over the space bar.
 export const KeyboardIcon = () => (
   <Icon>

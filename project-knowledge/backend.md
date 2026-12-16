@@ -49,8 +49,8 @@ the OpenAPI description it serves at `/api/openapi.json`, browsable at
 | `routers/client_errors.py` | A page's reports of failures rcman could not see, `POST /api/client-errors`, written to the journal (see [Errors from the page](#errors-from-the-page)) |
 | `forwards.py` | What relays to a workspace's forwarded ports leave behind, ended by the sweep (see [runtime.md](runtime.md#forwarded-ports)) |
 | `forward.py`, `routers/forward.py` | The forwarding server on `RCMAN_FORWARD_SOCKET`, its sessions, the ways in the hand-off hands out, the hosts marked as wanted, Caddy's ask and the caps on relays; and the hand-off, `GET /api/forward/hand-off` (see [Port forwarding](#port-forwarding)) |
-| `files.py`, `transfers.py`, `routers/files.py` | The Files tab: files listed, a download checked, a file, a folder or several entries (as a zip) downloaded, entries deleted and a file uploaded, each path resolved in the workspace or the shared space first; the transfers under way, their admission and their end (see [A workspace's files](#a-workspaces-files)) |
-| `files_settings.py`, `routers/files_settings.py` | The settings of the Files tab, for administrators: the limit on a zip (see [The files settings](#the-files-settings)) |
+| `files.py`, `transfers.py`, `routers/files.py` | The Files tab: files listed, a download checked, a file, a folder or several entries (as a zip) downloaded, a file opened in the page, entries deleted and a file uploaded, each path resolved in the workspace or the shared space first; the transfers under way, their admission and their end (see [A workspace's files](#a-workspaces-files)) |
+| `files_settings.py`, `routers/files_settings.py` | The settings of the Files tab, for administrators: the limits on a zip and on a file opened as text (see [The files settings](#the-files-settings)) |
 | `terminals.py`, `routers/terminal.py` | The Terminal tab: a shell in a workspace, carried over a WebSocket (see [The terminal](#the-terminal)) |
 | `rcman_upgrade.py`, `routers/rcman_upgrade.py` | Upgrading rcman from its web interface, rcman's side: the release it runs, the report, the request and its admission, and the freeze while one is under way (see [Upgrading rcman](#upgrading-rcman)) |
 | `routers/me.py` | Each person's own settings, changed with `PATCH /api/me/settings`, which changes only the settings sent; `prefix_of` and `author_of` are how the rest of the backend reads them |
@@ -593,6 +593,10 @@ not):
   a selection (`selection_gone` for one no longer held), audited as
   `workspace.files.download`. It is a navigation (see [Requests](#requests)), so it is refused
   unless `Sec-Fetch-Site: same-origin`.
+- `GET /open?path=` streams a file for the page to show (see **Opening** below): an image as its
+  type, anything else as `text/plain`. It is not audited, and is refused unless
+  `Sec-Fetch-Site: same-origin`, so that no other site can start one. Anything but a file is
+  `not_openable`, and text over the limit `file_too_big_to_open`, with its `size` and `limit_kb`.
 - `PUT ?path=&name=&overwrite=` streams the request's body into the file `name` of the folder,
   audited as `workspace.files.upload`, and answers `{name}`.
 - `POST /delete` with `{path, names}` deletes those entries of the folder, at most
@@ -640,6 +644,23 @@ long each cut the answer (`TransferCut`): it is left unfinished, which the brows
 failed download, so a zip with something missing never ends as whole. The body is always
 closed, which ends the stream in the workspace, also when the browser goes away.
 
+**Opening.** A read that only shows something is not audited, and opening a file is one; but what
+it sends has left the workspace, so the route is bounded instead (`opened` in `routers/files.py`):
+it can send only text within `open_text_limit_kb`, or a file whose name ends as an image's does
+(`files.IMAGE_TYPES`), whatever its size and whatever it holds. The name judged is the one the path
+resolved to (`Kind.image`), never a link's. The path is resolved again as the stream starts, and may
+lead elsewhere by then, so `files.OPEN` opens the file first and then holds the path `realpath`
+finds for what it opened to the ending that was judged, and to the volume and its hidden folders,
+before it sends what it opened; one that does not match cuts the answer. `realpath` takes the name
+the kernel gives the open file (`/proc/self/fd/0`) and walks it again, so the check is of that path
+as it is then, not of the open file itself. A text's
+size is checked before the answer starts, and its bytes are counted as they are sent, so one that
+grew is cut before the byte that would go past the limit (`_streamed`'s `limit`), never shown as if
+whole. The type is never guessed from the content: it is the server's own, with `nosniff`
+(`headers.SECURITY_HEADERS`) and `Content-Disposition: attachment`, so browsing to the address
+shows nothing on rcman's origin, and the page shows as an image only what that type says. In all
+else it is a download's stream, and is logged as one.
+
 **Uploads.** The early check, `files.UPLOAD` with nothing written, gives the refusals before the
 body is read: `file_exists` without `overwrite`, `file_name_taken_by_folder` for a folder, a link
 or anything but a file of that name, and `file_path_refused` for a hidden name at the top. The
@@ -673,7 +694,7 @@ byte: a download's when the endpoint returns (`Depends(Recorder(...), scope="fun
 upload's once its stream has started (`Record.let_through`). It says the transfer was let
 through, not that it completed.
 
-`tests/test_files.py` and `tests/test_shared.py` hold the routes on the host runtime; the resolver and the zip are contract
+`tests/test_files.py` and `tests/test_shared.py` hold the routes on the host runtime; the resolver, the zip and `files.OPEN` are in contract
 cases (`tests/runtime_contract.py`), run on Podman among the basic ones.
 
 ## Claude Code versions
@@ -1012,13 +1033,14 @@ save that leaves forwarding off ends.
 The administrators' account is [Files](../docs/service-settings.md#files). `files_settings.py`
 holds them: `FilesSettings.folder_download_limit_mb`, a `StrictInt` within `Field(ge, le)`, in
 decimal megabytes (`MEGABYTE`), 0 for no limit, which a folder's zip and a selection's are held to,
-with `DEFAULTS`; the table `files_settings` keeps
+and `FilesSettings.open_text_limit_kb`, another such, in thousands of bytes (`KILOBYTE`), which a
+file opened as text is held to, with `DEFAULTS`; the table `files_settings` keeps
 one row (`id = 1`) the first save makes, and no row is `DEFAULTS`. `Store`
 (`app.state.files_settings`) reads them once and then answers from memory; a save takes them up
-at once, for the next download's check. The routes, for administrators
+at once, for the next download's check and the next file opened. The routes, for administrators
 (`routers/files_settings.py`): `GET /api/files/settings` answers `{"settings": ...}`; `PUT
 /api/files/settings` saves the whole set and answers the same, audited as `files.settings` with
-the settings as JSON. `tests/test_files.py` holds a save, its audit, and the limit's refusal.
+the settings as JSON. `tests/test_files.py` holds a save, its audit, and each limit's refusal.
 
 ## Port forwarding
 

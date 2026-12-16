@@ -317,6 +317,41 @@ const filesTab =
     await page.getByText(shownBy, { exact: true }).first().waitFor();
   };
 
+const OPENED_TEXT = [
+  'import { useState } from "react";',
+  "",
+  "// The widget's page: what is chosen is kept here, and asked of the server once it changes, so that nothing is asked twice.",
+  "export function App() {",
+  "  const [chosen, setChosen] = useState<string | null>(null);",
+  '  return <Widgets chosen={chosen} onChoose={setChosen} title="<b>Widgets</b>" />;',
+  "}",
+  `// ${"0123456789abcdef".repeat(12)}`,
+  ...Array.from({ length: 40 }, (_, i) => `export const WIDGET_${i + 1} = ${i + 1};`),
+  "",
+].join("\n");
+
+// The file `name` of the Files tab's folder opened, its bytes planted as the server sends them.
+const openedFile =
+  (name: string, contentType: string, body: string | Buffer): Opens =>
+  async (page, path, id) => {
+    const entry = { ...SRC.entries[3], name };
+    await filesTab("work/src", { ...SRC, entries: [entry] }, name, async (page, id) => {
+      await page.route(
+        (url) => url.pathname === `/api/workspaces/${id}/files/open`,
+        (route) => route.fulfill({ contentType, body }),
+      );
+    })(page, path, id);
+    await page.getByRole("button", { name, exact: true }).click();
+    const opened = page.getByRole("dialog", { name });
+    await opened.locator("pre, img").waitFor();
+    // an image is drawn once it is decoded
+    await opened
+      .locator("img")
+      .evaluateAll((images: HTMLImageElement[]) =>
+        Promise.all(images.map((image) => image.decode())),
+      );
+  };
+
 // Files chosen with the file chooser of the Files tab, as Upload opens it.
 async function choose(page: Page, names: string[]) {
   await page
@@ -607,6 +642,22 @@ const STATES: Record<string, State> = {
       await page.getByRole("button", { name: m.filesDownloadFolder("node_modules") }).click();
       await page.getByRole("alert").waitFor();
     },
+  },
+  // a file opened as text, its lines longer than a phone is wide and one with no break in it
+  "files-open-text": {
+    pages: ["/"],
+    window: true,
+    opens: openedFile("App.tsx", "text/plain; charset=utf-8", OPENED_TEXT),
+  },
+  // a file opened as an image: the app's own icon
+  "files-open-image": {
+    pages: ["/"],
+    window: true,
+    opens: openedFile(
+      "logo.png",
+      "image/png",
+      readFileSync(new URL("../public/icons/icon-512.png", import.meta.url)),
+    ),
   },
   // files dragged over the folder
   "files-drop": {

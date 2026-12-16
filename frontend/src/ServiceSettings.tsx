@@ -26,10 +26,11 @@ type Scope = "host" | "people" | "containers" | "storage";
 type Forwarding = { enabled: boolean; idle_minutes: number; absolute_hours: number };
 type Timeout = "idle_minutes" | "absolute_hours";
 
-// The settings of a workspace's files, as GET and PUT /api/files/settings have them, the limit
-// in megabytes of a million bytes, 0 for none; its default and bounds are the server's
+// The settings of a workspace's files, as GET and PUT /api/files/settings have them: the limit on
+// a zip in megabytes of a million bytes, 0 for none, and the one on a file opened as text in
+// thousands of bytes; their defaults and bounds are the server's
 // (backend/rcman/files_settings.py).
-type FilesSettings = { folder_download_limit_mb: number };
+type FilesSettings = { folder_download_limit_mb: number; open_text_limit_kb: number };
 
 // Microsoft sign-in's settings, as GET /api/microsoft/settings has them: never the client
 // secret, only whether one is stored, and whether rcman has the key it needs to keep one
@@ -72,7 +73,10 @@ const FORWARDING_LABELS: Record<string, string> = {
   enabled: m.forwardingEnabled,
   ...Object.fromEntries(TIMEOUTS.map(([name, label]) => [name, label])),
 };
-const FILES_LABELS: Record<string, string> = { folder_download_limit_mb: m.filesFolderLimit };
+const FILES_LABELS: Record<string, string> = {
+  folder_download_limit_mb: m.filesFolderLimit,
+  open_text_limit_kb: m.filesTextLimit,
+};
 const MICROSOFT_LABELS: Record<string, string> = {
   client_id: m.microsoftClientId,
   tenant_id: m.microsoftTenantId,
@@ -430,6 +434,7 @@ function FilesCard() {
 
 function FilesForm({ initial }: { initial: FilesSettings }) {
   const [limit, setLimit] = useState(() => String(initial.folder_download_limit_mb));
+  const [text, setText] = useState(() => String(initial.open_text_limit_kb));
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState<ApiError | null>(null);
   const fields = useFieldErrors(error);
@@ -441,8 +446,10 @@ function FilesForm({ initial }: { initial: FilesSettings }) {
     try {
       const answer = await api.put<{ settings: FilesSettings }>("/api/files/settings", {
         folder_download_limit_mb: asSent(limit),
+        open_text_limit_kb: asSent(text),
       });
       setLimit(String(answer.settings.folder_download_limit_mb));
+      setText(String(answer.settings.open_text_limit_kb));
       setStatus("saved");
     } catch (e) {
       setError(asApiError(e));
@@ -460,6 +467,16 @@ function FilesForm({ initial }: { initial: FilesSettings }) {
           value={limit}
           onChange={(value) => {
             setLimit(value);
+            setStatus("idle");
+          }}
+          fields={fields}
+        />
+        <NumberField
+          name="open_text_limit_kb"
+          label={m.filesTextLimit}
+          value={text}
+          onChange={(value) => {
+            setText(value);
             setStatus("idle");
           }}
           fields={fields}

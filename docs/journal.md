@@ -68,8 +68,9 @@ Those about downloads, uploads and deletes in the [Files](workspaces.md#files) t
 logger `rcman.transfers`: one ended by a Stop, a Pause, a Rebuild or a deletion, at info level; and,
 at warning level, one that did not start, or that ended before it was whole or done, and
 whatever else the tab asked of the workspace or the shared space and it did not answer, such as a
-listing, each with what was said there, which can name a file. They never hold what was downloaded or
-uploaded.
+listing, each with what was said there, which can name a file. A file opened in the page is a download
+in these lines, and one that grew past the [limit on text](service-settings.md#files) as it was sent
+is one that was cut. They never hold what was downloaded or uploaded.
 
 Those about the [shared space](workspaces.md#shared) come from the logger `rcman.shared`, at warning
 level: that its container could not be started or looked at, with why, once until it runs again,
