@@ -984,7 +984,8 @@ def a_folder_streams_out_as_a_zip_with_links_kept_and_the_top_without_its_hidden
     a pipe, by ``unzip -t`` and Python's zipfile: its entries named under the folder's own name,
     files deflated behind data descriptors, as the size is not known before them, and no Zip64
     record in so small an archive; a link stored as a link, its target as text and never
-    followed; both names of a hard link with the bytes; names taken as they are. The top's zip
+    followed; both names of a hard link with the bytes; names taken as they are. Entries chosen
+    of a folder are zipped as themselves. The top's zip
     holds what is there but the layout's hidden folders, which are there."""
     with made(runtime, spec(23)) as name:
         layout = runtime.layout(name)
@@ -1004,6 +1005,12 @@ def a_folder_streams_out_as_a_zip_with_links_kept_and_the_top_without_its_hidden
         assert stat.S_ISLNK(link.external_attr >> 16) and archive.read(link) == b"../claude"
         assert not any(0x0001 in _extra_ids(info) for info in archive.infolist())
         assert b"PK\x06\x06" not in data  # no Zip64 end record
+
+        # Chosen entries of it: themselves, with no folder around them.
+        some = files.zip_argv(layout, f"{rt.WORK}/d", ["sub", "l", "-dash"])
+        chosen = _read_whole(_streamed(runtime, name, some))
+        assert set(chosen.namelist()) == {"sub/", "sub/b.txt", "l", "-dash"}
+        assert stat.S_ISLNK(chosen.getinfo("l").external_attr >> 16)
 
         hidden = runtime.exec(name, _sh(layout, "mkdir -p containers/x && echo n > notes.txt"),
                               cwd=layout.volume)  # fmt: skip

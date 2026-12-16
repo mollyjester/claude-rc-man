@@ -15,7 +15,7 @@ the OpenAPI description it serves at `/api/openapi.json`, browsable at
 
 | Module | What it is |
 |---|---|
-| `main.py` | `create_app(settings, runtime, *, builder_slot)`: the app, its lifespan (migrations, the allowed list, audit retention, restoring workspaces, the monitor's loops, the forwarding server, started where `RCMAN_FORWARD_SOCKET` is set and stopped, its WebSockets closed and the workspaces it used swept, before the workspaces' service closes) and its routers; with rcman's own Podman, `check_seccomp` first, which says in the journal when the workspaces' seccomp profile is missing or stale (see [runtime.md](runtime.md#containers-in-a-workspace)); and `check_instructions`, which says there when the instructions for Claude are missing from the tools (see [runtime.md](runtime.md#workspace-instructions)) |
+| `main.py` | `create_app(settings, runtime, *, builder_slot)`: the app, its lifespan (migrations, the allowed list, audit retention, restoring workspaces, the monitor's loops, the forwarding server, started where `RCMAN_FORWARD_SOCKET` is set and stopped, its WebSockets closed and the workspaces it used swept, and the shared space's thread waited for, before the workspaces' service closes) and its routers; with rcman's own Podman, `check_seccomp` first, which says in the journal when the workspaces' seccomp profile is missing or stale (see [runtime.md](runtime.md#containers-in-a-workspace)); and `check_instructions`, which says there when the instructions for Claude are missing from the tools (see [runtime.md](runtime.md#workspace-instructions)) |
 | `settings.py` | The settings model |
 | `db.py` | SQLite connections and the schema, as migrations; `migrate` refuses a database newer than the code |
 | `identity.py` | Who is asking, and whether they may |
@@ -23,6 +23,7 @@ the OpenAPI description it serves at `/api/openapi.json`, browsable at
 | `limits.py` | The limits on what a person's workspaces and each workspace may use: reading and showing values, the slices' names, the properties set, and usage — see [Limits](#limits) |
 | `workspaces.py` | Workspaces made, deleted and brought back, and their servers' verbs — see [runtime.md](runtime.md) |
 | `runtime.py`, `channel.py`, `claude_server.py` | Where workspaces run, the shell commands go through, and a workspace's server — see [runtime.md](runtime.md) |
+| `shared.py`, `routers/shared.py` | The space everyone shares: its container made again at each start of rcman and where it went away, and its files' routes (see [A workspace's files](#a-workspaces-files)) — see [runtime.md](runtime.md#the-shared-space) |
 | `problems.py` | RFC 9457 problem details for every error |
 | `audit.py` | The audit trail: recording, coverage, retention |
 | `journal.py` | `install(log)`: sends a logger's events to standard error, one bare line each, which systemd sends to the journal |
@@ -48,8 +49,8 @@ the OpenAPI description it serves at `/api/openapi.json`, browsable at
 | `routers/client_errors.py` | A page's reports of failures rcman could not see, `POST /api/client-errors`, written to the journal (see [Errors from the page](#errors-from-the-page)) |
 | `forwards.py` | What relays to a workspace's forwarded ports leave behind, ended by the sweep (see [runtime.md](runtime.md#forwarded-ports)) |
 | `forward.py`, `routers/forward.py` | The forwarding server on `RCMAN_FORWARD_SOCKET`, its sessions, the ways in the hand-off hands out, the hosts marked as wanted, Caddy's ask and the caps on relays; and the hand-off, `GET /api/forward/hand-off` (see [Port forwarding](#port-forwarding)) |
-| `files.py`, `transfers.py`, `routers/files.py` | The Files tab: a workspace's files listed, a download checked, a file or a folder (as a zip) downloaded and a file uploaded, each path resolved in the workspace first; the transfers under way, their admission and their end (see [A workspace's files](#a-workspaces-files)) |
-| `files_settings.py`, `routers/files_settings.py` | The settings of a workspace's files, for administrators: the folder download limit (see [The files settings](#the-files-settings)) |
+| `files.py`, `transfers.py`, `routers/files.py` | The Files tab: files listed, a download checked, a file, a folder or several entries (as a zip) downloaded, entries deleted and a file uploaded, each path resolved in the workspace or the shared space first; the transfers under way, their admission and their end (see [A workspace's files](#a-workspaces-files)) |
+| `files_settings.py`, `routers/files_settings.py` | The settings of the Files tab, for administrators: the limit on a zip (see [The files settings](#the-files-settings)) |
 | `terminals.py`, `routers/terminal.py` | The Terminal tab: a shell in a workspace, carried over a WebSocket (see [The terminal](#the-terminal)) |
 | `rcman_upgrade.py`, `routers/rcman_upgrade.py` | Upgrading rcman from its web interface, rcman's side: the release it runs, the report, the request and its admission, and the freeze while one is under way (see [Upgrading rcman](#upgrading-rcman)) |
 | `routers/me.py` | Each person's own settings, changed with `PATCH /api/me/settings`, which changes only the settings sent; `prefix_of` and `author_of` are how the rest of the backend reads them |
@@ -83,6 +84,8 @@ the OpenAPI description it serves at `/api/openapi.json`, browsable at
   a navigation from a forwarded port's host, which sends no Origin: refused unless the browser says it loads a document, and it hands out a way in only to the person's own port.
   A workspace's download (`routers/files.py`):
   a navigation that saves a workspace's file or folder, which sends no Origin: refused unless the browser says it comes from rcman's own pages (Sec-Fetch-Site: same-origin), and only for the person's own workspace.
+  The shared space's (`routers/shared.py`):
+  a navigation that saves a file or folder of the shared space, which sends no Origin: refused unless the browser says it comes from rcman's own pages (Sec-Fetch-Site: same-origin).
 - **Forward hosts.** Requests to a forwarded port's host never reach the app's routes: Caddy
   passes them to the forwarding server (see [Port forwarding](#port-forwarding)), which trusts no
   identity header, judges each request by its own session cookie, and holds every request that
@@ -182,21 +185,20 @@ Rebuilding (`routers/workspaces.py`; how it works is [runtime.md](runtime.md#reb
   devcontainer.json in the workspace, or its Dockerfile, differs from the digest recorded when
   it was made or last rebuilt; null where that is not known (`Workspaces.devcontainer_changed`),
   which reads the file through the workspace's channel only when it is ready, not being
-  rebuilt, has its container and a digest.
+  rebuilt, has its container and, if it was cloned, a digest.
 - `POST /api/workspaces/{workspace}/rebuild`, with `{"confirm": true}` (else
   `rebuild_confirm_required`, 422), answers 202 and the workspace's entry, and rebuilds it in the
   background; audited as `workspace.rebuild`, the target the workspace's name. Its refusals are
   those of `Workspaces.rebuild_refusal`: `rcman_upgrading`, `rcman_starting`,
   `workspace_stopping`, `workspace_starting`, `workspace_pausing`, `workspace_paused`,
-  `workspace_rebuilding`, `workspace_not_ready`, `rebuild_empty` and `rebuild_no_container`
+  `workspace_rebuilding`, `workspace_not_ready` and `rebuild_no_container`
   (409), and `workspace_not_found` for another's.
 - Each entry of the listing has `rebuild` - its `state` (`preparing`, `switching`,
   `promoting` or null), its `log` and its `error`, which keeps why the last one did not finish
   (`problems.REBUILD_MESSAGES`, or a refusal of `DEVCONTAINER_MESSAGES` in a rebuild's words,
   `problems.rebuild_advice`) - and `rebuildable`, `rebuild_refusal` being none, the test the
   route makes. A failed workspace's rebuild that failed says why in its `error`. A stopped
-  workspace cloned from a repository whose volume is there may be rebuilt: it is started first,
-  without its server.
+  workspace whose volume is there may be rebuilt: it is started first, without its server.
 
 Stopping, starting, pausing and resuming (`routers/workspaces.py`; how they work is
 [runtime.md](runtime.md#stopping-and-starting-a-workspace) and
@@ -568,7 +570,10 @@ not):
 
 - `GET ?path=` lists a folder: `{path, entries, more, now}`, and at the top `reserved` too, the
   names `Layout.hidden` gives, which are never listed and which an upload there is refused. Each
-  entry is `{name, kind, size, changed, target}`: `kind` is `folder`, `file`, `link` or `other`;
+  entry is `{name, kind, size, changed, target, deletable, downloadable}`: `deletable` is false for
+  the work folder (`Layout.kept`), `downloadable` for what is neither a file, a folder nor a link to
+  either, and both for a name that cannot be sent back as it is, not UTF-8 or refused by
+  `rules.FILE_NAME`; `kind` is `folder`, `file`, `link` or `other`;
   `size` is a file's only; `changed` and `now` are seconds since the epoch by the workspace's
   clock; `target` is a link's, `folder`, `file` or `other`, and null where it cannot be reached
   or is not there. Folders, and links to folders, come first, then the rest, each by name; at
@@ -577,11 +582,35 @@ not):
   one: `{kind, name, size}`, the name it is saved as (a folder's `<name>.zip`, the top's
   `rcman.zip`) and its size, a folder's only where there is a limit; or its refusal, among them
   `transfers_busy` where no transfer would be admitted now. It is not audited.
-- `GET /download?path=` streams a file as it is, or a folder as a zip, audited as
+- `POST /download/check` with `{path, names}` is the same of several entries of one folder, which go
+  as one zip: `{selection, name, size}`. The browser downloads by a navigation, which has no body
+  and whose address cannot hold every name, so what was chosen is held here (`transfers.Selections`,
+  `app.state.selections`, in memory only) under the id `selection`, which works for that person and
+  that place for `SELECTION_SECONDS`, again and again, so that the browser's own Retry does. An entry
+  that is gone is `file_not_found` with its `name`; a total over the limit is `selection_too_big`.
+  It changes nothing and is in `audit.EXEMPT`.
+- `GET /download?path=` streams a file as it is, or a folder as a zip, and `?selection=` the zip of
+  a selection (`selection_gone` for one no longer held), audited as
   `workspace.files.download`. It is a navigation (see [Requests](#requests)), so it is refused
   unless `Sec-Fetch-Site: same-origin`.
 - `PUT ?path=&name=&overwrite=` streams the request's body into the file `name` of the folder,
   audited as `workspace.files.upload`, and answers `{name}`.
+- `POST /delete` with `{path, names}` deletes those entries of the folder, at most
+  `files.LISTING_CAP`, audited as `workspace.files.delete`, and answers `{deleted, absent, failed}`:
+  the names that went, those that were not there, and for each of the rest its `name`, `code`
+  (`delete_failed`, `delete_unfinished`) and `title`.
+
+**The shared space's** routes (`routers/shared.py`), under `/api/shared/files`, are these same ones
+for anyone signed in, whatever their workspaces' state, audited as `shared.files.download`,
+`.upload` and `.delete`. Both routers call the same functions of `routers/files.py` with a
+`transfers.Place`: the container, its layout, and how it is asked and ended. `SharedSpace.place`
+answers `shared_starting` while the container is being made and `files_unreachable` once that
+failed. `SharedSpace.ready` is a look that may be out of date, so where an exec or a stream there
+fails, `Place.lost` looks whether the container runs, and has it made again where it does not
+(`shared_starting`). A listing or a check there is an exec of its own, not a request of a channel,
+which would queue everyone behind one person's huge folder: at most `SHARED_READS_PER_PERSON` and
+`SHARED_READS_IN_ALL` at once (`files_busy`), each killed in the container at `SHARED_READ_SECONDS`
+(`files_timeout`).
 
 **Paths.** `path` is relative to the volume, empty for the top, held to `rules.FILES_PATH`, and
 `name` to `rules.FILE_NAME`, as fields. Every script `files.py` holds begins with the one
@@ -600,7 +629,8 @@ again in the download, by `files.SCAN`, an exec of its own that holds a transfer
 thread of `transfers.TRANSFER_THREADS` while it runs, and whose `find` and `du` are each killed
 in the workspace at `SCAN_SECONDS` (`folder_scan_timeout`): stats only, the first path the
 workspace cannot read (`folder_unreadable`, with that `path`), and with a limit set, its size by
-`du` (`folder_too_big`, with `size` and `limit_mb`); a `du` that did not measure every entry is
+`du` (`folder_too_big`, with `size` and `limit_mb`), each name of a hard link counted, as the zip
+holds each; a `du` that did not measure every entry is
 `files_unreachable`, never a size of 0. The answer is a `TransferResponse` whose body takes the
 transfer's place and starts its stream only as it starts, so an answer dropped before its body
 (a browser gone during the scan, a row that could not be written) holds nothing; its reads run on
@@ -620,10 +650,22 @@ A refusal as the stream checks again answers its own code, and an upload ended b
 Pause, a rebuild or a deletion that workspace's (`Transfers.ended_code`). A body that moves nothing for
 `transfers.TRANSFER_IDLE_SECONDS`, either way, is `transfer_idle`.
 
+**Deletes.** A stream of `files.DELETE`, as a big folder takes longer than the channel waits. It
+checks every name first, and one that is hidden, the work folder (`file_kept`) or no name refuses
+them all. Then it says it is ready and waits for a line on its input; the route writes the audit
+row and only then sends the line, so nothing goes without its row: where the row cannot be written
+the stream is ended. A delete that is lost before then has deleted nothing, and is
+`files_unreachable`, or what `Place.lost` says. Each name is an `rm -rf` of its own, whose exit code
+is printed, a link never followed. The whole of it has `DELETE_SECONDS`; names not reached by then, or by a stream that was
+lost, are `delete_unfinished`. A Stop, a Pause, a rebuild or a deletion ends it with its own code.
+The row's target, as a selection's download has it, is the folder and the first `AUDITED_NAMES`
+names as JSON, then how many more.
+
 **Transfers.** `transfers.Transfers` (`app.state.transfers`) admits at most
-`TRANSFERS_PER_PERSON` of a person's and `TRANSFERS_IN_ALL` in all (`transfers_busy`), starts each
-stream under the workspace's lock once it is still ready, and lets the lock go once the stream's
-pidfile is written. A Stop, a Pause, a rebuild and a deletion end every transfer of the workspace
+`TRANSFERS_PER_PERSON` of a person's and `TRANSFERS_IN_ALL` in all (`transfers_busy`), those of the
+shared space among them, starts each
+stream of a workspace under the workspace's lock once it is still ready (`Place.holding`), and lets
+the lock go once the stream's pidfile is written. A Stop, a Pause, a rebuild and a deletion end every transfer of the workspace
 first (`end_all`, chained to `on_stopping`, `on_pausing`, `on_rebuilding` and `on_removing`), with
 the temporary file
 of an upload, which then answers that workspace's code. Each row is written before the first
@@ -631,7 +673,7 @@ byte: a download's when the endpoint returns (`Depends(Recorder(...), scope="fun
 upload's once its stream has started (`Record.let_through`). It says the transfer was let
 through, not that it completed.
 
-`tests/test_files.py` holds the routes on the host runtime; the resolver and the zip are contract
+`tests/test_files.py` and `tests/test_shared.py` hold the routes on the host runtime; the resolver and the zip are contract
 cases (`tests/runtime_contract.py`), run on Podman among the basic ones.
 
 ## Claude Code versions
@@ -849,8 +891,8 @@ are the monotonic clock, the wait between rounds and the wall time a round is st
   layer two images share once and a layer that belongs to no image too) and for what the Claude
   Code store holds (`claude_versions_bytes`), and splits rcman's own use (`storage_figures`, kept
   under the key `storage`): the images; the workspace volumes, `rcman-ws-<id>` of the
-  workspaces' rows and the `/tmp` volume inspect names for each of their containers; every other
-  volume; the Claude Code versions; and their total. With `storage` off the summary and the walk
+  workspaces' rows and the `/tmp` volume inspect names for each of their containers; the shared
+  space's volume (`shared_bytes`); every other volume; the Claude Code versions; and their total. With `storage` off the summary and the walk
   do not run. The disk round runs when `people`, `containers` or `storage` is on
   (`MonitorSettings.disk_on`). Each disk read that fails is tried once more (`DISK_ATTEMPTS`),
   one that worked not again; a round that fails, in any part, keeps all the figures of the last
@@ -969,7 +1011,8 @@ save that leaves forwarding off ends.
 
 The administrators' account is [Files](../docs/service-settings.md#files). `files_settings.py`
 holds them: `FilesSettings.folder_download_limit_mb`, a `StrictInt` within `Field(ge, le)`, in
-decimal megabytes (`MEGABYTE`), 0 for no limit, with `DEFAULTS`; the table `files_settings` keeps
+decimal megabytes (`MEGABYTE`), 0 for no limit, which a folder's zip and a selection's are held to,
+with `DEFAULTS`; the table `files_settings` keeps
 one row (`id = 1`) the first save makes, and no row is `DEFAULTS`. `Store`
 (`app.state.files_settings`) reads them once and then answers from memory; a save takes them up
 at once, for the next download's check. The routes, for administrators
@@ -1189,7 +1232,7 @@ that opened closes; whatever the route has not recorded by the time it ends is r
 uvicorn configures only its own loggers, so `create_app` calls `journal.install` on each logger
 whose events go to the journal — `rcman.audit`, `rcman.client`, `rcman.unrecognised`,
 `rcman.workspaces`, `rcman.claude_versions`, `rcman.terminals`, `rcman.monitor`,
-`rcman.forward`, `rcman.forwards`, `rcman.microsoft` and `rcman.transfers` — which gives it one handler writing the bare line to
+`rcman.forward`, `rcman.forwards`, `rcman.microsoft`, `rcman.transfers` and `rcman.shared` — which gives it one handler writing the bare line to
 standard error; systemd sends it to the journal. `tests/test_journal.py` checks that the app installs each of them.
 `tests/test_audit.py` starts the app with the unit's own `ExecStart` and reads the line from its
 output. It also finds every changing route in the route table and fails on any that neither

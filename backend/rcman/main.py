@@ -56,11 +56,14 @@ from rcman.routers import microsoft_settings as microsoft_router
 from rcman.routers import monitor as monitor_router
 from rcman.routers import people as people_router
 from rcman.routers import rcman_upgrade as rcman_upgrade_router
+from rcman.routers import shared as shared_router
 from rcman.runtime import PodmanConfig, PodmanRuntime, Runtime
 from rcman.settings import Settings
+from rcman.shared import SharedSpace
+from rcman.shared import log as shared_log
 from rcman.terminals import Terminals
 from rcman.terminals import log as terminals_log
-from rcman.transfers import Transfers
+from rcman.transfers import Selections, Transfers
 from rcman.transfers import log as transfers_log
 from rcman.workspaces import Workspaces
 from rcman.workspaces import log as workspaces_log
@@ -154,6 +157,7 @@ def create_app(
         forwards.log,
         microsoft.log,
         transfers_log,
+        shared_log,
     ):
         journal.install(log)
     if runtime is None:  # rcman's own Podman, whose workspaces take the profile
@@ -163,6 +167,7 @@ def create_app(
     sign_ins = Accounts(service)
     terminals = Terminals(service)
     transfers = Transfers(service)
+    shared = SharedSpace(service.runtime)
     collector = monitor.Monitor(service.runtime, settings.database)
     # Whatever forwards ports registers here to hear of forwarding being turned off (on_off).
     forwarding_store = ForwardingSettingsStore(settings.database)
@@ -206,7 +211,11 @@ def create_app(
                 except Exception:  # noqa: BLE001 - logged; the restore's sweep ends what is left
                     forward.log.exception("the forwarding server did not stop")
                 await asyncio.to_thread(sign_ins.close)
-                await asyncio.to_thread(service.close)
+                # At once, so that both are waited for within one CLOSE_WITHIN_SECONDS.
+                shared.stop()
+                await asyncio.gather(
+                    asyncio.to_thread(shared.close), asyncio.to_thread(service.close)
+                )
 
     app = FastAPI(
         title="rcman",
@@ -222,6 +231,7 @@ def create_app(
     app.state.accounts = sign_ins
     app.state.terminals = terminals
     app.state.transfers = transfers
+    app.state.selections = Selections()
     app.state.files_settings = FilesSettingsStore(settings.database)
     app.state.monitor = collector
     app.state.forwarding_settings = forwarding_store
@@ -233,7 +243,9 @@ def create_app(
     app.state.sealer = sealing.Sealer(secret_key)
     app.state.microsoft_limit = auth.new_limit()
     app.state.git_account = GitAccount(service)
-    service.restore_hooks.append(app.state.git_account.write_gh_for_everyone)
+    app.state.shared = shared
+    service.restore_hooks += [shared.ensure, app.state.git_account.write_gh_for_everyone]
+    service.on_look = shared.ensure
     app.state.watch = unrecognised.Watch()
     app.state.client_error_limit = client_errors.new_limit()
     # The release rcman runs is read now, once: an upgrade switches the release meanwhile.
@@ -268,6 +280,7 @@ def create_app(
         client_errors,
         terminal,
         files_router,
+        shared_router,
     ):
         app.include_router(module.router)
     spa.install(app, settings.frontend_dir)  # last: it answers every path not matched above

@@ -336,6 +336,7 @@ STORAGE_CALLS = ["disk_summary", "claude_versions_bytes"]
 STORAGE_PARTS = (
     "images_bytes",
     "workspace_volumes_bytes",
+    "shared_bytes",
     "other_volumes_bytes",
     "claude_versions_bytes",
     "total_bytes",
@@ -391,6 +392,7 @@ def with_volume(text: str, name: str, size: str) -> str:
 def test_a_disk_round_reads_rcmans_own_use_by_part(made, settings, runtime):
     plant_disk(runtime, settings)
     runtime.disk_report = with_volume(runtime.disk_report, "a-persons-volume", "5MB")
+    runtime.disk_report = with_volume(runtime.disk_report, rt.SHARED_NAME, "7MB")
     runtime.summary_report = recorded("df-summary.json")
     assert made.snapshot()["storage"] == dict.fromkeys(STORAGE_PARTS)  # before a round
     made.disk_round()
@@ -400,9 +402,10 @@ def test_a_disk_round_reads_rcmans_own_use_by_part(made, settings, runtime):
         "images_bytes": 121_147_017,  # the summary's Images RawSize
         # rcman-ws-1 and rcman-ws-2, and the volumes at their /tmp
         "workspace_volumes_bytes": 1_000_000 + 26 + 0 + 0,
+        "shared_bytes": 7_000_000,
         "other_volumes_bytes": 5_000_000,
         "claude_versions_bytes": versions,
-        "total_bytes": 121_147_017 + 1_000_026 + 5_000_000 + versions,
+        "total_bytes": 121_147_017 + 1_000_026 + 7_000_000 + 5_000_000 + versions,
     }
     planted = runtime.claude_store / "versions" / "planted"
     planted.parent.mkdir(parents=True, exist_ok=True)

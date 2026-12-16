@@ -1,3 +1,6 @@
+// What the top of a workspace's own files is called.
+const FILES_TOP = "rcman";
+
 // Every piece of text the interface shows that does not come from the server.
 export const m = {
   appName: "rcman",
@@ -178,13 +181,50 @@ export const m = {
   tabTerminal: "Terminal",
   tabFiles: "Files",
 
-  // The Files tab: a workspace's files, to download and upload, from the top of its volume down.
+  // The Files tab: a workspace's files, from the top of its volume down, or the shared space's, to
+  // download, upload and delete.
   // The crumbs' name, and the name of their first part, the top.
   filesPath: "Folder",
-  filesTop: "rcman",
+  filesTop: FILES_TOP,
+  // Whose files are shown: the workspace's own, or the space everyone shares, whose top is
+  // called the same.
+  filesSpace: "Files of",
+  filesOwn: "This workspace",
+  filesShared: "Shared",
   // The list of a folder's entries, named by the folder's path from the top.
-  filesAt: (path: string): string => (path === "" ? m.filesTop : `${m.filesTop}/${path}`),
+  filesAt: (path: string, top: string = FILES_TOP): string =>
+    path === "" ? top : `${top}/${path}`,
   filesUpload: "Upload",
+  filesSelected: (count: number) => `${count} selected`,
+  // Download and Delete at the card's head: alone while there is nothing for them to act on.
+  filesDownloadSelected: "Download",
+  filesDownloadCount: (count: number) => `Download ${count} items as a zip`,
+  filesDownloadSome: (count: number, of: number) => `Downloading ${count} of ${of} items.`,
+  filesChosenTooBig: (count: number, size: string, limit: string) =>
+    `The ${count} items are ${size} together. Zips up to ${limit} can be downloaded.`,
+  filesChosenUnreadable: (path: string) => `Nothing was downloaded: ${path} cannot be read.`,
+  filesChosenGone: (name: string) => `Nothing was downloaded: ${name} is not there any more.`,
+  filesDelete: "Delete",
+  filesDeleteNamed: (name: string) => `Delete ${name}`,
+  filesDeleteCount: (count: number) => `Delete ${count} items`,
+  filesDeleteTitle: (name: string) => `Delete ${name}?`,
+  filesDeleteTitleCount: (count: number) => `Delete ${count} items?`,
+  filesDeleteBody: (one: boolean, folder: boolean, shared: boolean): string =>
+    [
+      folder &&
+        (one ? "The folder goes with everything in it." : "Folders go with everything in them."),
+      shared && (one ? "It goes for everyone." : "They go for everyone."),
+      "This cannot be undone.",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  filesDeleting: (count: number) => (count === 1 ? "Deleting 1 item…" : `Deleting ${count} items…`),
+  filesDeleted: (name: string) => `Deleted ${name}.`,
+  filesDeletedCount: (done: number, count: number) =>
+    done === count ? `Deleted ${count} items.` : `Deleted ${done} of ${count} items.`,
+  // Before the reason an entry was not deleted, as the server gave it.
+  filesDeleteFailed: (name: string) => `${name} was not deleted:`,
+  filesDeleteAbsent: (name: string) => `${name} was not there any more.`,
   filesRefresh: "Refresh files",
   filesDownload: (name: string) => `Download ${name}`,
   filesDownloadFolder: (name: string) => `Download ${name} as a zip`,
@@ -210,7 +250,8 @@ export const m = {
   filesEmpty: "No files here yet",
   filesEmptyBody: "Upload files to this folder.",
   // Over the list while files are dragged over it.
-  filesDrop: (path: string): string => `Drop to upload to ${path === "" ? m.filesTop : path}`,
+  filesDrop: (path: string, top: string = FILES_TOP): string =>
+    `Drop to upload to ${path === "" ? top : path}`,
   filesUploading: (name: string, at: number, count: number) =>
     count === 1 ? `Uploading ${name}…` : `Uploading ${name} (${at} of ${count})…`,
   filesUploaded: (name: string) => `Uploaded ${name}.`,
@@ -223,10 +264,10 @@ export const m = {
   // The question before files replace those of the same names.
   filesReplaceTitle: (name: string) => `Replace ${name}?`,
   filesReplaceTitleCount: (count: number) => `Replace ${count} files?`,
-  filesReplaceBody: (name: string, path: string): string =>
-    `A file named ${name} is already in ${path === "" ? m.filesTop : path}. Uploading replaces it.`,
-  filesReplaceBodyCount: (path: string): string =>
-    `These files are already in ${path === "" ? m.filesTop : path}. Uploading replaces them.`,
+  filesReplaceBody: (name: string, path: string, top: string = FILES_TOP): string =>
+    `A file named ${name} is already in ${path === "" ? top : path}. Uploading replaces it.`,
+  filesReplaceBodyCount: (path: string, top: string = FILES_TOP): string =>
+    `These files are already in ${path === "" ? top : path}. Uploading replaces them.`,
   filesReplace: "Replace",
   filesSkip: "Skip",
   // The Files tab while the workspace is not up, by the code the listing gives for its server.
@@ -292,9 +333,7 @@ export const m = {
   // The Container card of a ready or stopped workspace's Overview, and rebuilding a workspace.
   containerTitle: "Container",
   containerIntro:
-    "Made from the repository's devcontainer.json, or from rcman's default image where it has none.",
-  containerEmpty:
-    "This workspace has no repository, so its container is made from rcman's default image and has nothing to be rebuilt from.",
+    "Made from the devcontainer.json in its work folder, or from rcman's default image where it has none.",
   devcontainerChanged:
     "This workspace's devcontainer.json has changed since its container was made. Rebuild to apply it.",
   // The Ports card of a ready or stopped workspace's Overview, shown while forwarding is on.
@@ -303,7 +342,7 @@ export const m = {
     "The ports this workspace's devcontainer.json forwards. Each opens in a new tab, for you alone.",
   portNumbered: (port: number) => `Port ${port}`,
   portsNone:
-    "This workspace forwards no port. List ports in forwardPorts of the repository's devcontainer.json, then rebuild the workspace.",
+    "This workspace forwards no port. List ports in forwardPorts of its devcontainer.json, then rebuild the workspace.",
   portsStopped:
     "Rebuild is replacing the container. You can open the workspace's ports once it is done.",
 
@@ -321,7 +360,7 @@ export const m = {
   rebuildEnds: [
     "The terminal, and every process in the workspace, those started with nohup or setsid too.",
     "The containers running inside the workspace.",
-    "What is in /tmp, the container's own files, and what the earlier create commands installed outside the workspace's files.",
+    "What is in /tmp, and everything installed outside the workspace's files: by you, by Claude or by create commands.",
   ],
   rebuildKeepsTitle: "This is kept:",
   rebuildKeeps: [
@@ -329,9 +368,9 @@ export const m = {
     "Your Claude sign-in, and git.",
   ],
   rebuildCommands:
-    "The repository's lifecycle commands (onCreateCommand, updateContentCommand, postCreateCommand and postStartCommand) run again, so they must be safe to run again.",
+    "The lifecycle commands in devcontainer.json (onCreateCommand, updateContentCommand, postCreateCommand and postStartCommand) run again, so they must be safe to run again.",
   rebuildCommandsFailed:
-    "The repository's lifecycle commands run again on the existing files. If the rebuild fails again, the workspace stays failed: there is no earlier state to return to.",
+    "The lifecycle commands in devcontainer.json run again on the existing files. If the rebuild fails again, the workspace stays failed: there is no earlier state to return to.",
   rebuildMemory:
     "The build runs beside what runs in your workspaces and shares your memory limit. Going over it ends the largest process, which may be a live Claude session.",
   rebuildConfirm: "Rebuild",
@@ -535,6 +574,10 @@ export const m = {
     "workspace.resume": "Resumed a workspace",
     "workspace.files.download": "Downloaded from a workspace",
     "workspace.files.upload": "Uploaded to a workspace",
+    "workspace.files.delete": "Deleted files of a workspace",
+    "shared.files.download": "Downloaded from the shared space",
+    "shared.files.upload": "Uploaded to the shared space",
+    "shared.files.delete": "Deleted files of the shared space",
     "server.start": "Started a server",
     "server.resume": "Resumed a server",
     "server.stop": "Stopped a server",
@@ -906,6 +949,7 @@ export const m = {
   // The parts of rcman's own use of the disk, and their total.
   monitorImages: "Images",
   monitorWorkspaceVolumes: "Workspace volumes",
+  monitorShared: "Shared",
   monitorOtherVolumes: "Other volumes",
   monitorClaudeVersions: "Claude Code versions",
   monitorStorageTotal: "Total",
@@ -965,8 +1009,8 @@ export const m = {
   forwardingSave: "Save port forwarding settings",
   forwardingSaved: "Port forwarding settings saved.",
   filesTitle: "Files",
-  filesLine: "What people can download from their workspaces.",
-  filesFolderLimit: "Largest folder download (MB)",
+  filesLine: "What people can download from their workspaces and the shared space.",
+  filesFolderLimit: "Largest zip download (MB)",
   filesFolderLimitHelp: "0 means no limit.",
   filesSave: "Save files settings",
   filesSaved: "Files settings saved.",

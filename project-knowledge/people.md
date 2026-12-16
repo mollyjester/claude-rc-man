@@ -98,6 +98,10 @@ rcman's restart cut short, is finished when rcman next starts (see [runtime.md](
 last administrator too: there is no such check, and root can always add an
 administrator with `rcman-admin`.
 
+What a deleted person put in the shared space stays. Their slot goes to the next person added, who
+gets nothing by it there: each pass of the space's container gives what is there to itself (see
+[runtime.md](runtime.md#the-shared-space)).
+
 A deleted person's copy of an image (see [runtime.md](runtime.md#the-runtime))
 stays in Podman's storage until the image is removed; that holds for the image of a repository's devcontainer.json, built or pulled, as for the default one.
 

@@ -5,7 +5,8 @@ workspaces.py) and applied as properties of systemd slices in rcman's user manag
 a slice for each person, ``person_slice``, and one for each of their workspaces beneath it,
 ``workspace_slice``; a workspace's container runs in the workspace's slice, so the kernel holds it
 to its own limits and its person's. The slices are named by ids, never by slots: an id is never
-given again, and a slot is.
+given again, and a slot is. The shared space's own container has a slice of its own, with fixed
+limits (``SHARED_SLICE``, ``SHARED_LIMITS``).
 
 Python standard library and the helpers only. The values are read and refused with the rules
 of helpers/rules.py.
@@ -193,6 +194,13 @@ def workspace_slice(person: int, workspace: int) -> str:
 def slice_of(person: int, workspace: int | None) -> str:
     """The workspace's slice, or the person's where there is no workspace."""
     return person_slice(person) if workspace is None else workspace_slice(person, workspace)
+
+
+# The slice of the shared space's own container (runtime.py ``start_shared``), beside the people's
+# as no person's, and its limits, which nobody sets: what people ask of it through the Files tab,
+# and its passes over what they put there, must not take the machine.
+SHARED_SLICE = f"{ROOT_SLICE.removesuffix('.slice')}-shared.slice"
+SHARED_LIMITS = Limits(memory_mib=MIB_PER_GIB, cpu_percent=2 * PERCENT_PER_CORE, pids=512)
 
 
 # --- what is in use ---------------------------------------------------------------------

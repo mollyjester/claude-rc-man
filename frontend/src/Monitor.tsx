@@ -66,6 +66,7 @@ type Host = {
 type Storage = {
   images_bytes: number | null;
   workspace_volumes_bytes: number | null;
+  shared_bytes: number | null;
   other_volumes_bytes: number | null;
   claude_versions_bytes: number | null;
   total_bytes: number | null;
@@ -868,6 +869,7 @@ function StorageCard({ storage, at }: { storage: Storage | null; at: string | nu
             [
               [m.monitorImages, storage.images_bytes],
               [m.monitorWorkspaceVolumes, storage.workspace_volumes_bytes],
+              [m.monitorShared, storage.shared_bytes],
               [m.monitorOtherVolumes, storage.other_volumes_bytes],
               [m.monitorClaudeVersions, storage.claude_versions_bytes],
             ],

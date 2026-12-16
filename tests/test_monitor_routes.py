@@ -87,6 +87,7 @@ def test_the_snapshot_has_its_shape(client):
     assert set(snap["storage"]) == {
         "images_bytes",
         "workspace_volumes_bytes",
+        "shared_bytes",
         "other_volumes_bytes",
         "claude_versions_bytes",
         "total_bytes",

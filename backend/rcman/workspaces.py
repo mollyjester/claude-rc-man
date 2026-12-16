@@ -63,7 +63,7 @@ from rcman.runtime import (
     TIMED_OUT,
     BuildFailed,
     BuildRequest,
-    InstructionsMissing,
+    InstallationFault,
     Layout,
     Runtime,
     RuntimeFailed,
@@ -97,9 +97,9 @@ STOP, START, PAUSE, RESUME = "stop", "start", "pause", "resume"
 # old container is being replaced by the new one; the new plan is stored and the built image's
 # name is being moved onto it.
 REBUILD_PREPARING, REBUILD_SWITCHING, REBUILD_PROMOTING = "preparing", "switching", "promoting"
-# The kinds of failure (the row's ``failure``) that leave a workspace's volume and its
-# repository, so that a rebuild may make it again on them: a lifecycle command that failed or
-# took too long, and an image that is no longer to be had.
+# The kinds of failure (the row's ``failure``) that leave a workspace's volume with its work, so
+# that a rebuild may make it again on it: a lifecycle command that failed or took too long, and
+# an image that is no longer to be had.
 RECOVERABLE = frozenset(
     ("hook_failed", "hook_timeout", "image_gone", "built_image_gone", "default_image_gone")
 )
@@ -480,19 +480,19 @@ class Workspaces:
         # theirs that waits for its code.
         self.on_person_deleting: Callable[[int], None] = lambda person: None
         # Called with a workspace just before its container is removed: terminals.py ends its
-        # terminal, and transfers.py its downloads and uploads, through its channel, while the
+        # terminal, and transfers.py its transfers, through its channel, while the
         # workspace is still there to end them in.
         self.on_removing: Callable[[Workspace], None] = lambda workspace: None
         # Called with a workspace whose container a rebuild is about to replace: terminals.py
-        # ends its terminal, and transfers.py its downloads and uploads, through its channel,
+        # ends its terminal, and transfers.py its transfers, through its channel,
         # while the old container is still there.
         self.on_rebuilding: Callable[[Workspace], None] = lambda workspace: None
         # Called with a workspace whose container a Stop is about to stop: terminals.py ends its
-        # terminal, forward.py its forwarded ports and transfers.py its downloads and uploads,
+        # terminal, forward.py its forwarded ports and transfers.py its transfers,
         # while the container still runs.
         self.on_stopping: Callable[[Workspace], None] = lambda workspace: None
         # Called with a workspace whose container a Pause is about to pause: terminals.py ends its
-        # terminal, forward.py its forwarded ports and transfers.py its downloads and uploads,
+        # terminal, forward.py its forwarded ports and transfers.py its transfers,
         # while the container still runs.
         self.on_pausing: Callable[[Workspace], None] = lambda workspace: None
         # Called with a workspace whose container kept running while rcman was not: terminals.py
@@ -500,8 +500,12 @@ class Workspaces:
         self.on_kept_running: Callable[[Workspace], None] = lambda workspace: None
         # Called, each in a step of its own, at every restore once the workspaces are back and
         # before what no row is for is removed: what a module that needs this one (and so
-        # cannot be called from it) brings back at a start. gitaccount.py writes gh's files.
+        # cannot be called from it) brings back at a start. gitaccount.py writes gh's files, and
+        # shared.py has the shared space's container made.
         self.restore_hooks: list[Callable[[], None]] = []
+        # Called at every periodic look once the restore is over (``_close_idle_channels``): the
+        # shared space's container is made again where it went away (shared.py).
+        self.on_look: Callable[[], None] = lambda: None
         # Whether an upgrade of rcman is requested or runs (rcman_upgrade.py), which the service
         # sets: no workspace is recorded meanwhile, nor a Claude Code version rolled out, as the
         # restart the upgrade makes would cut either short. Asked under the images' lock, which
@@ -1033,9 +1037,9 @@ class Workspaces:
         again only at a rebuild (``rebuild``). The digest of the file, or of there being none, is
         recorded. A file or image rcman refuses is a devcontainer.Refused, which fails the
         workspace and removes everything but its row; a failing command is a RuntimeFailed (a
-        HookFailed), which keeps the container and volume; so are the instructions for Claude
-        missing from the tools (InstructionsMissing), which are looked for before the container
-        is discarded. A workspace deleted meanwhile is left to its deletion."""
+        HookFailed), which keeps the container and volume; so is an installation that can make
+        no container (``Runtime.check_makeable``), which is looked at before the container is
+        discarded. A workspace deleted meanwhile is left to its deletion."""
         with self._working_on(workspace.id) as cancel:
             if self._cancelled(workspace.id, cancel):
                 return
@@ -1050,9 +1054,7 @@ class Workspaces:
             if self._cancelled(workspace.id, cancel):  # nothing is discarded for a deleted one
                 return
             self._set(workspace.id, environment=plan.to_json(), devcontainer_digest=read.digest)
-            missing = self.runtime.instructions_ready()  # before what cannot be made again goes
-            if missing is not None:
-                raise InstructionsMissing(missing)
+            self.runtime.check_makeable()  # before what cannot be made again goes
             self._log(workspace.id, "Making the workspace from the image")
             self.close_channel(name)
             self.runtime.discard(name)
@@ -1060,7 +1062,7 @@ class Workspaces:
                 return
             try:
                 self.runtime.create(self._spec(workspace, slot, plan))
-            except InstructionsMissing:
+            except InstallationFault:
                 raise  # the installation's, not the image's
             except RuntimeFailed as failed:
                 if self._cancelled(workspace.id, cancel):
@@ -1486,14 +1488,13 @@ class Workspaces:
     ) -> str | None:
         """Why the workspace may not be rebuilt now, as the code of the problem a request for it
         is answered with, or None where it may: the one test the route and the listing's
-        ``rebuildable`` share. A ready workspace cloned from a repository, with its container,
-        may be; so may a failed one whose failure is RECOVERABLE and whose volume is there, and a
-        stopped one cloned from a repository whose volume is there, which is started first. None
-        may while rcman is upgraded, before its restore is done, while it is paused, or while
-        anything else works on the workspace, a Stop, a Start or a Pause among it. What the row
-        says is looked at first, and
-        the runtime is asked only about a workspace that passes it: ``containers`` are the names
-        of the containers there are, where the caller asked the runtime for them all at once;
+        ``rebuildable`` share. A ready workspace with its container may be, cloned from a
+        repository or not; so may a failed one whose failure is RECOVERABLE and whose volume is
+        there, and a stopped one whose volume is there, which is started first. None may while
+        rcman is upgraded, before its restore is done, while it is paused, or while anything else
+        works on the workspace, a Stop, a Start or a Pause among it. What the row says is looked
+        at first, and the runtime is asked only about a workspace that passes it: ``containers``
+        are the names of the containers there are, where the caller asked for them all at once;
         ``asked`` says that the runtime's part was found good already, and is not asked again;
         ``upgrading``, whether an upgrade is under way, where the caller asked it already."""
         why = self._rebuild_refusal_by_row(workspace, upgrading)
@@ -1531,15 +1532,9 @@ class Workspaces:
             working = workspace.id in self._working
         if workspace.rebuild_state is not None or working or self._being_made(workspace.id):
             return "workspace_rebuilding"
-        if workspace.state == HALTED:  # started first, then rebuilt (``_rebuild_halted``)
-            return None if workspace.source else "rebuild_empty"
-        if workspace.state == FAILED:
-            if workspace.failure not in RECOVERABLE or not workspace.source:
-                return "workspace_not_ready"
-            return None
-        if not workspace.source:
-            return "rebuild_empty"
-        return None
+        if workspace.state == FAILED and workspace.failure not in RECOVERABLE:
+            return "workspace_not_ready"
+        return None  # a stopped one too: started first, then rebuilt (``_rebuild_halted``)
 
     def _containers(self) -> set[str]:
         """The names of the workspaces' containers there are, asked of the runtime at once; none
@@ -1750,11 +1745,11 @@ class Workspaces:
     def _replace(self, workspace: Workspace, slot: int) -> str:
         """Rebuild a ready workspace: (preparing) read its devcontainer.json in its container,
         pull or build its image as NEXT_TAG and make the new plan, while the old container runs;
-        a refusal or a failure here, the instructions for Claude missing from the tools among
-        them, changes nothing. (switching) Stop its server, end its terminal and its Docker
-        daemons (``_stop_daemons``, whose failure is logged alone) and discard the container,
-        then make the new one on the same volume, check it
-        and run every create command and then postStartCommand; a failure from the discard on,
+        a refusal or a failure here, an installation that can make no container
+        (``Runtime.check_makeable``) among them, changes nothing. (switching) Stop its server,
+        end its terminal and its Docker daemons (``_stop_daemons``, whose failure is logged
+        alone) and discard the container, then make the new one on the same volume, check it and
+        run every create command and then postStartCommand; a failure from the discard on,
         whatever it is, puts the old one back (``_roll_back``). (promoting) Store the new plan,
         then move the built image's name. The server, if it ran, is started again. No lock is
         held through anything slow."""
@@ -1764,9 +1759,12 @@ class Workspaces:
                 return "cancelled"
             try:
                 prepared = self._prepare(workspace, cancel, report, advise=rebuild_advice)
-                missing = self.runtime.instructions_ready()  # the old one stays running
-                if prepared is not None and missing is not None:
-                    raise NotRebuilt(missing)
+                if prepared is not None:
+                    try:
+                        self.runtime.check_makeable()  # the old one stays running
+                    except (RuntimeFailed, RuntimeUnavailable) as failed:
+                        why = self._cause_of(workspace, failed, rebuild_advice)
+                        raise NotRebuilt(why) from None
             except NotRebuilt as refused:
                 self._discard_next(workspace.id)
                 self._set(workspace.id, rebuild_error=str(refused), rebuild_state=None)
@@ -1911,7 +1909,7 @@ class Workspaces:
         report("Making the workspace from the image")
         try:
             self.runtime.create(self._spec(target, slot, plan))
-        except InstructionsMissing:
+        except InstallationFault:
             raise  # the installation's, not the image's
         except RuntimeFailed as failed:
             if self._cancelled(workspace.id, cancel):
@@ -2022,10 +2020,10 @@ class Workspaces:
         again, and start the server again if it ran. What the new commands wrote to the volume
         stays. One that cannot be put back is left in the switch, with no container
         (``_left_to_put_back``), which the next restore makes again from the stored plan, with
-        its create commands. Why goes to the rebuild's error. The instructions for Claude were
-        there when the rebuild looked, before the switch; were they to go since, the old
-        container could not be made again here either (InstructionsMissing), and it is left in
-        the switch so."""
+        its create commands. Why goes to the rebuild's error. The installation could make a
+        container when the rebuild looked, before the switch (``Runtime.check_makeable``); were
+        that to change since, the old one could not be made again here either (an
+        InstallationFault), and it is left in the switch so."""
         report("Putting the workspace back as it was")
         name = old.container
         self.close_channel(name)
@@ -2078,24 +2076,24 @@ class Workspaces:
         its Docker daemons ended before every discard (``_stop_daemons``), and make the
         workspace ready. A failure keeps it failed, with why and what kind of
         failure it was, and keeps its volume, so that it can be rebuilt again; its container is
-        kept only after a create command failed, for a look, as at its making, or where the
-        instructions for Claude are missing from the tools, which is looked at before it is
-        discarded: its error is then INSTRUCTIONS_MISSING in place of the one it had, and the
-        kind of its failure is kept."""
+        kept only after a create command failed, for a look, as at its making, or where no
+        workspace can be made in this installation (``Runtime.check_makeable``), which is looked
+        at before it is discarded: its error is then the InstallationFault's in place of the one
+        it had, and the kind of its failure is kept."""
         report = self._reporter(workspace.id)
         name = workspace.container
+        # One with no repository has no change to push and is never made again from one.
+        advise = (lambda words: words) if workspace.source else rebuild_advice
         with self._working_on(workspace.id) as cancel:
             if self._cancelled(workspace.id, cancel):
                 return "cancelled"
             try:
                 if not self._reading_container(workspace, slot, cancel):
                     return "cancelled"
-                prepared = self._prepare(workspace, cancel, report)
+                prepared = self._prepare(workspace, cancel, report, advise=advise)
                 if prepared is None:
                     return "cancelled"
-                missing = self.runtime.instructions_ready()  # the container it has stays
-                if missing is not None:
-                    raise InstructionsMissing(missing)
+                self.runtime.check_makeable()  # for an InstallationFault its container stays
                 with self.lock(workspace.id):
                     now = self.get(workspace.id)
                     if now is None or now.state == DELETING or cancel.is_set():
@@ -2111,7 +2109,7 @@ class Workspaces:
             except Exception as failed:  # noqa: BLE001 - whatever it is, it stays failed
                 if self._cancelled(workspace.id, cancel):
                     return "cancelled"
-                if not isinstance(failed, (HookFailed, InstructionsMissing)):
+                if not isinstance(failed, (HookFailed, InstallationFault)):
                     self.close_channel(name)
                     with contextlib.suppress(RuntimeFailed, RuntimeUnavailable):
                         if self.runtime.exists(name) and self.runtime.running(name):
@@ -2119,7 +2117,7 @@ class Workspaces:
                     with contextlib.suppress(RuntimeFailed, RuntimeUnavailable):
                         self.runtime.discard(name)
                 self._discard_next(workspace.id)
-                cause = self._cause_of(workspace, failed, lambda words: words)
+                cause = self._cause_of(workspace, failed, advise)
                 kind = failed.kind if isinstance(failed, HookFailed) else workspace.failure
                 with self.lock(workspace.id):
                     now = self.get(workspace.id)
@@ -2151,14 +2149,19 @@ class Workspaces:
         """Whether the devcontainer.json in the person's workspace, or the Dockerfile it builds
         from, is not what the workspace was made or last rebuilt from: read through its channel,
         as making it reads them. None where that is not known: a workspace that is not ready,
-        is being rebuilt, paused or worked on, has no container, or has no digest recorded, none
-        of which is asked anything; and a file that cannot be read, or that rcman refuses."""
+        is being rebuilt, paused or worked on, has no container, or was cloned from a repository
+        and has no digest recorded, none of which is asked anything; and a file that cannot be
+        read, or that rcman refuses. One made with no repository has no digest until it is
+        rebuilt, as no file was ever applied to it: any file there is a change."""
         found = self.owned(person, workspace_id)
-        if found.state != READY or found.rebuild_state is not None or not found.source:
+        if found.state != READY or found.rebuild_state is not None:
             return None
         if self.pausing(found.id):  # a read begun now would freeze with the container
             return None
-        if not found.devcontainer_digest or self._being_made(found.id):
+        applied = found.devcontainer_digest
+        if not applied and not found.source:
+            applied = devcontainer.NO_FILE_DIGEST
+        if not applied or self._being_made(found.id):
             return None
         with self._lock:
             if found.id in self._working:
@@ -2177,7 +2180,7 @@ class Workspaces:
         ) as unread:
             log.info("the devcontainer.json of workspace %s was not read: %s", found.id, unread)
             return None
-        return now != found.devcontainer_digest
+        return now != applied
 
     def _channel_runner(self, name: str) -> Callable[..., Result]:
         """The workspace's channel as devcontainer.read's runner, which may name the folder a
@@ -2443,7 +2446,7 @@ class Workspaces:
         workspace's; from then until it is done the workspace is being stopped (``_stopping``),
         which refuses what would enter it. Then: its server, if it runs, is stopped as the
         server's own Stop does, and killed if it will not, with whether it should run left as it
-        was; its terminal, forwarded ports, downloads and uploads are ended and its channel closed
+        was; its terminal, forwarded ports and transfers are ended and its channel closed
         (``on_stopping``, ``sweep_forwards``); and, where its container runs, its Docker daemons
         are ended, each stopping its containers (``_stop_daemons``), and its container is
         stopped. Each of these that
@@ -2518,7 +2521,7 @@ class Workspaces:
 
     def _stop_container_of(self, workspace: Workspace) -> None:
         """A Stop's steps once its server is stopped, without the workspace's lock: its
-        terminal, forwarded ports, downloads and uploads ended and its channel closed, then,
+        terminal, forwarded ports and transfers ended and its channel closed, then,
         where its container runs, its Docker daemons ended and the container stopped. Each that
         fails is logged, and the rest go on."""
         for step in (self.on_stopping, self.sweep_forwards):
@@ -2568,7 +2571,7 @@ class Workspaces:
         ``_power_refusal`` says, looked at again under the images' lock, which the admission of
         an upgrade holds, and then the workspace's; from then until it is done the workspace is
         being paused (``_pausing``), which refuses what would enter it. Then, without its lock:
-        its terminal, forwarded ports, downloads and uploads are ended (``on_pausing``,
+        its terminal, forwarded ports and transfers are ended (``on_pausing``,
         ``sweep_forwards``) and its channel closed. Under its lock: its row is read again, and
         one deleted meanwhile is ``workspace_not_found``, nothing paused; its channel is closed
         again, as a request that found the workspace ready before may have opened one, which
@@ -4217,8 +4220,8 @@ class Workspaces:
 
     def _close_idle_channels(self) -> None:
         """Every IDLE_CHECK_SECONDS: close idle channels, finish the sign-outs that wait for
-        servers that have ended, and finish what rebuilds left that nothing works on
-        (``settle_left_over``)."""
+        servers that have ended, finish what rebuilds left that nothing works on
+        (``settle_left_over``), and, once the restore is over, call ``on_look``."""
         while not self._closing.wait(IDLE_CHECK_SECONDS):
             self.close_idle()
             self.settle_signing_out()
@@ -4226,6 +4229,11 @@ class Workspaces:
                 self.settle_left_over()
             except Exception:  # noqa: BLE001 - the next round tries again
                 log.exception("what rebuilds left could not be finished")
+            if self.restored.is_set():
+                try:
+                    self.on_look()
+                except Exception:  # noqa: BLE001 - the next round tries again
+                    log.exception("a periodic look failed")
 
     def settle_left_over(self) -> None:
         """In the service, once its restore is done: finish what a rebuild left in a row that

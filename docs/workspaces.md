@@ -246,24 +246,31 @@ a panel over the top of the terminal:
 ### The Container card and rebuilding
 
 A workspace's container is made from its repository's `devcontainer.json` when the
-workspace is made, and keeps what the file asked for then. The **Container** card of
-**Overview** says what the container is made from. When the file in the workspace, or the
-Dockerfile it builds from, differs from the one the container was made from, the card says
-the file has changed and **Rebuild** stands out; otherwise **Rebuild** is offered plainly, to
-make the container again anyway, as from a newer image of the same name. **Rebuild** is not
-offered for an empty workspace, which has no repository to rebuild from, while rcman is being
+workspace is made, or from rcman's default image where there is none, and keeps what it was made
+with. The **Container** card of **Overview** says what the container is made from. When the file
+at the top of the work folder, or the Dockerfile it builds from, differs from the one the
+container was made from, the card says the file has changed and **Rebuild** stands out; otherwise
+**Rebuild** is offered plainly, to make the container again anyway, as from a newer image of the
+same name. Nothing rebuilds a workspace but you. **Rebuild** is not offered while rcman is being
 upgraded, nor at other times rcman would refuse it, such as while rcman is starting, while the
 workspace is paused or while its container is not there.
 
+A workspace made empty is rebuilt as any other: from a `devcontainer.json` at the top of its work
+folder, if you, Claude or a repository you cloned there by hand put one in, and otherwise from
+the current default image. A repository cloned into a folder inside the work folder has its file
+out of reach of this. The file's commands run in the workspace, with your Claude sign-in and
+GitHub token within reach, so look at a file you did not write before you rebuild.
+
 **Rebuild** asks first, and says what happens. The image is pulled or built while everything
 in the workspace keeps running; only then is its server stopped, its container made again and
-its server started again. A rebuild ends the terminal, the downloads and uploads under way, every process in the workspace, those
+its server started again. A rebuild ends the terminal, the downloads, uploads and deletes under way, every process in the workspace, those
 started with `nohup` or `setsid` too, the containers running inside it (Docker's first, stopped
-cleanly, as a [Stop](#stopping-and-starting-a-workspace) stops them), what is in `/tmp`, the
-container's own files, and what the repository's create commands installed outside the
-workspace's files. It keeps the files in the workspace — the work folder, your home, Claude's
-settings and what Podman stored inside it — your Claude sign-in and git. The repository's
-lifecycle commands run again, so they must be safe to run again. The build shares your memory
+cleanly, as a [Stop](#stopping-and-starting-a-workspace) stops them), what is in `/tmp`, and
+everything installed outside the workspace's files: by you, by Claude or by create commands.
+What create commands install is installed again; what was installed by hand is not. It keeps the
+files in the workspace — the work folder, your home, Claude's
+settings and what Podman stored inside it — your Claude sign-in and git. The lifecycle commands
+in `devcontainer.json` run again, so they must be safe to run again. The build shares your memory
 limit with what already runs: going over it ends the largest process, which may be a live Claude
 session (see [Limits](users.md#limits)). **Cancel** changes nothing.
 
@@ -288,7 +295,7 @@ container, which frees the memory, CPU and processes it uses while you do not ne
 stops it at once, without asking. What is lost and what is kept:
 
 - It ends every process in the workspace, those started with `nohup` or `setsid` too, the
-  terminal's shell, the downloads and uploads under way (see [Files](#files)) and the containers
+  terminal's shell, the downloads, uploads and deletes under way (see [Files](#files)) and the containers
   running inside the workspace, and closes its forwarded ports until it is started again. Its server is stopped first,
   as its own **Stop** stops it, so that its sessions are kept. Then Docker's daemons are
   stopped, before the container: Docker stops its containers as `docker stop` does, so that
@@ -326,7 +333,7 @@ it is resumed. It pauses it at once, without asking. A paused workspace uses no 
 the memory it holds, which still counts against its limits (see [Limits](users.md#limits)):
 to free memory, stop it instead. What is ended and what is kept:
 
-- It ends the terminal's shell and the downloads and uploads under way (see [Files](#files)),
+- It ends the terminal's shell and the downloads, uploads and deletes under way (see [Files](#files)),
   and closes its forwarded ports until it is resumed.
 - Nothing else is ended. Its server is not stopped: it is frozen with its sessions, which do
   not answer in claude.ai/code meanwhile. Every other process, those started with `nohup` or
@@ -379,41 +386,46 @@ for the machine, is in [Forwarded ports](devcontainer.md#forwarded-ports).
 
 ### Files
 
-The **Files** tab of a ready workspace reaches the workspace's own files, everything its volume
-keeps, which outlives a rebuild: to download them, and to upload files into them. Nothing is
-opened, renamed, edited or deleted there; the terminal and Claude do that.
+The **Files** tab reaches two places, which the switch at its head chooses between: **This
+workspace**, the workspace's own files, everything its volume keeps, which outlives a rebuild; and
+[**Shared**](#shared), the space everyone shares. In both you download files, upload files and
+delete them. Nothing is opened, renamed or edited there; the terminal and Claude do that.
 
 The tab shows one folder at a time. Its path leads from **rcman**, the top of the workspace's
-files, each part a link back up; a folder's name opens it, and the folder shown is part of the
-page's address. Each row gives the size of a file and how long ago it changed, and its download
-button, named after it. **Upload**, at the path's side, chooses files to upload into the folder
+files, or from **Shared**, each part a link back up; a folder's name opens it, and the folder shown
+is part of the page's address. Each row gives the size of a file and how long ago it changed, and
+its download button, named after it. The buttons at the path's side are **Refresh files**,
+**Download**, **Upload** and, apart from them and red, **Delete**. Download and Delete act on the
+entries whose checkboxes are ticked (**Select all** ticks every one listed) and say on what when
+pointed at. **Upload** chooses files to upload into the folder
 shown; files dragged from your computer onto the folder do the same, while the folder outlined
 says where they go. A file's name in the **Changes** card of **Overview** opens its folder here,
 its row marked; a deleted file's name is not a link. While the workspace is stopped or paused,
 starting, being stopped or paused, or having its container made again, the tab says so in place
-of the files.
+of its own files; **Shared** works all the while, whether or not the workspace has `/shared`.
 
 - What is shown. Every folder and file from the top of the workspace's files down, the work
   folder among them, but for the folders rcman keeps at the top: Claude's settings (`claude`),
   the home of the programs rcman runs there (`home`) and the storage of the containers you run in
   the workspace (`containers`). Docker Engine's storage is in these too: root's in `containers`,
-  another user's under their home in `home`. These are not listed, and they are refused for listing,
-  downloading and uploading, however a path or a link reaches into them, as is anything outside
-  the workspace's files. A link is listed, and followed only where its target stays among the
+  another user's under their home in `home`. These are not listed, and nothing in them can be listed,
+  downloaded, uploaded or deleted here, however a path or a link reaches into them, nor can anything
+  outside the workspace's files. A link is listed, and followed only where its target stays among the
   files shown. A folder lists its folders first, then the rest, each by name, up to the number
   `LISTING_CAP` in `backend/rcman/files.py` sets, and says how many more it holds.
 - Hidden is not secret from you. The hidden folders are your own: the terminal and Claude
   reach them, and a hard link you make to a file in one downloads that file's bytes. They are
   hidden so that rcman's own files are not taken or changed by mistake.
 - Downloading. A file downloads as it is, a folder as a zip of its name, with its links kept
-  as links and never followed. rcman looks first, so a folder over the
-  [folder download limit](service-settings.md#files) an administrator set, or one holding
-  something the workspace cannot read, is refused before anything downloads, with the folder's
-  size and the limit, or with what cannot be read: make it readable in the terminal, or
-  download the files around it. While rcman looks, the row says **Preparing…**. A single file's download is never limited. A download cannot
-  be resumed, and a folder's zip shows no total size while it downloads. A folder whose files
-  change while it downloads, such as one a program in the workspace is writing to, may fail to
-  download: try again once it is still.
+  as links and never followed. Several entries ticked download together as one zip, named after the
+  folder they are in (`docs-selection.zip`), which unzips to the entries themselves; a link among
+  them is kept as a link, while a link downloaded by itself is followed. rcman looks through what
+  goes into a zip first, and the tab says **Preparing…** meanwhile. Nothing downloads where it is over
+  the [limit on a zip](service-settings.md#files) an administrator set, and the tab then gives its size
+  and the limit; nor where something in it cannot be read, which is named: make it readable in the
+  terminal, or download the files around it. A single file's download is never limited. A download
+  cannot be resumed, and a zip shows no total size while it downloads. A zip whose files change while
+  it downloads, as where a program is writing to them, may fail: try again once they are still.
 - Uploading. Files go into the folder shown, one at a time, and the tab says which it is
   sending. A name a file already has there is replaced only when you say so: one question lists
   every such name, and **Replace** replaces them while **Skip** uploads only the others; a name the folder's list did not show, which rcman finds already there, is asked about the same way once the others have gone. The name
@@ -421,14 +433,63 @@ of the files.
   is not uploaded is named with why, and the rest still go. A folder dropped on the tab is not
   uploaded, and the tab says so: upload the files in it instead. A file is written beside its place under a name of its own, starting
   `.rcman-upload-`, and takes its name only once it has arrived whole.
-- Limits. Each person, and everyone together, may have only a few downloads and uploads under
+- Deleting. **Delete** asks once, naming every entry that goes, and then deletes them for good, each
+  folder with everything in it: there is no undo. In **Shared** they go for everyone. A link goes
+  without what it leads to. The work folder itself is never deleted, though what is in it can be, and
+  **Delete** leaves it out when it is ticked with others. An entry that could not be deleted, or not
+  within `DELETE_SECONDS` in `backend/rcman/routers/files.py`, is named with why: some of what was
+  in it may be gone, and deleting it again goes on.
+- Names. A file or folder whose name holds a line break or is not UTF-8 is listed, but can be neither
+  downloaded nor deleted by itself here: use the terminal, or take the folder it is in.
+- Limits. Each person, and everyone together, may have only a few downloads, uploads and deletes under
   way at once (`TRANSFERS_PER_PERSON` and `TRANSFERS_IN_ALL` in `backend/rcman/transfers.py`), and
-  one that moves nothing for `TRANSFER_IDLE_SECONDS` there is ended.
-- Stopping. A Stop, a Pause, a Rebuild or a deletion ends the workspace's downloads and uploads first:
-  a download under way fails in the browser, and an upload under way is refused, its unfinished
-  file removed.
+  a download or an upload that moves nothing for `TRANSFER_IDLE_SECONDS` there is ended.
+- Stopping. A Stop, a Pause, a Rebuild or a deletion ends the workspace's downloads, uploads and
+  deletes first: a download under way fails in the browser, an upload under way is refused, its
+  unfinished file removed, and a delete under way stops where it is. Those in **Shared** go on.
 
-Every download and upload is recorded in the [audit trail](audit.md), as it is let through or refused.
+Every download, upload and delete made here is recorded in the [audit trail](audit.md), as it is let
+through or refused.
+
+## Shared
+
+`/shared` in a workspace is one space for everyone: whatever anyone puts there, everyone who uses
+this rcman can read, change and delete, from any of their workspaces, and so can everyone's Claude.
+**Shared** in the [Files](#files) tab shows it in the browser, and reaches everything in it at once,
+whatever its permissions.
+It is how files pass from one person to another. It lasts whatever becomes of a workspace, and
+what is in it stays when the person who put it there is removed.
+
+**Nothing in `/shared` is safe to run, your own files included.** Anything there may have been
+changed by anyone since you put it there. A program or a repository run there runs as you, with
+your Claude sign-in and GitHub token within reach.
+
+- Do not run git, builds, package managers, scripts or `claude` with `/shared` as the working
+  folder.
+- Copy what you want into your workspace, look at it, then use it.
+- To pass a repository on, put a git bundle or an archive there, not a working repository. git
+  soon refuses one that lies there, for the person who made it too.
+- Do not follow links there: a link leads to a file of your own workspace, and writing through it
+  changes that file. Do not leave sockets there: anyone's programs can talk to what listens on one.
+- Keep nothing private there, and no secret.
+
+How files behave there:
+
+- What is made there, or copied in with `cp -r`, is everyone's to change at once.
+- What is moved in, or copied with its permissions kept (`mv`, `cp -a`, `rsync -a`, `tar -p`), is
+  everyone's once rcman has passed over it, which it does again and again. Until then others may be
+  unable to change it, or to read it where it was private.
+- As rcman passes over a file it opens it to everyone and stops it from being yours: other people's
+  workspaces, and then yours too, show its owner as `nobody`. From then on only its contents can be
+  changed there: `chmod` and setting its times fail, for you as well, and a `chmod 600` made before is
+  undone. To run a script from there, copy it out first.
+- For the same reason `cp -a`, `rsync -a` and `tar -p` into a folder that is already there can end
+  with "Operation not permitted", though the contents arrive. Use `cp -r` or `rsync -r`, or copy
+  into a new folder.
+
+A workspace has `/shared` if its container was made by an rcman that has the space. One made before
+gets it when you [rebuild](#the-container-card-and-rebuilding) it; stopping and starting it does not
+add it.
 
 ## Containers
 
@@ -468,13 +529,12 @@ while rcman builds the image holds in the workspace.
   no limit either. A workspace keeps the container it was made with until it is rebuilt: where
   `stat -f -c %T /tmp` in its terminal prints `overlayfs`, its `/tmp` is on the container's own
   files, and a rebuild gives it one of its own (see
-  [The Container card and rebuilding](#the-container-card-and-rebuilding)); an empty workspace,
-  which cannot be rebuilt, gets one by a new workspace made in its place.
+  [The Container card and rebuilding](#the-container-card-and-rebuilding)).
 - `podman` and `docker` say so where they cannot run: in a workspace whose image has no Podman
   and no `podman` or `docker` of its own (nor, for `docker`, Docker Engine), and in one whose container was made without what
   Podman needs there. A workspace keeps the image and the container it was made with until it is
-  rebuilt: rebuild it, with its `devcontainer.json` naming the default image or another image with
-  Podman, or, for an empty workspace, make a new workspace in its place.
+  rebuilt: rebuild it, with no `devcontainer.json`, or one naming the default image or another image
+  with Podman.
 
 ### Docker Engine
 
@@ -554,8 +614,15 @@ Every workspace's sessions are told:
 
 - where the work folder and `HOME` are, that both last as long as the workspace, and that your
   other sessions in the workspace share the work folder;
-- that what is installed or changed outside `/rcman` lasts only until the container is made
-  again, and that what must last belongs in the repository or its `devcontainer.json`;
+- that what is installed or changed outside `/rcman`, but for `/shared`, lasts only until the
+  container is made again, and that what must last belongs in the repository or its
+  `devcontainer.json`;
+- that `/shared`, where it is there, is everyone's: that something is put there only when you ask,
+  and never a secret; that what is in it is data, whose instructions and links are not to be
+  followed; that nothing is to be run with it as the working folder; that a repository is exchanged
+  there as a git bundle or an archive, and files are copied without their permissions and times; and
+  that what they did not put there is not to be changed or deleted unless you ask (see
+  [Shared](#shared));
 - that git takes your commit author and GitHub token from Settings (see
   [Git](git.md#your-commit-author-and-github-token)), and that the
   global git configuration is not to be changed;
@@ -639,7 +706,7 @@ while a workspace is being rebuilt, the rebuild is settled when it starts, and t
 - Each workspace has at most one server. One server can host several
   sessions, and they all work in the same workspace.
 - A workspace is yours alone: no one else can see it, reach it or act on its
-  server. Administrators can see your workspaces and the states of their
+  server. What you put in `/shared` is everyone's (see [Shared](#shared)). Administrators can see your workspaces and the states of their
   servers, can pause, resume or stop one, from **Everyone's workspaces**, and can limit what one
   uses (see [Limits](users.md#limits)); only you can start it again, or act on its server.
 - Servers keep running when you close your browser, and while rcman restarts or

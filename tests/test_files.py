@@ -189,6 +189,52 @@ def test_a_file_downloads_as_it_is(app, client):
     assert r.headers["content-disposition"] == 'attachment; filename="a b.txt"'
 
 
+def test_the_chosen_files_and_folders_are_deleted_and_audited(app, client, settings):
+    made = made_workspace(client, ALICE, "alpha")
+    work = Path(layout_of(app, made).work)
+    (work / "src" / "deep").mkdir(parents=True)
+    (work / "src" / "deep" / "f").write_bytes(b"f")
+    for name in ("a.txt", "stays.txt"):
+        (work / name).write_bytes(b"x")
+    chosen = {"path": "work", "names": ["a.txt", "src"]}
+    r = client.post(f"{files_of(made)}/delete", json=chosen, headers=changing(ALICE))
+    assert r.status_code == 200, r.text
+    assert r.json() == {"deleted": ["a.txt", "src"], "absent": [], "failed": []}
+    assert [p.name for p in work.iterdir()] == ["stays.txt"]
+    target = 'alpha/work: ["a.txt", "src"]'
+    assert rows(settings, "workspace.files.delete") == [(target, "ok")]
+
+
+def test_several_chosen_entries_download_as_one_zip_once_looked_at_and_are_audited(
+    app, client, settings
+):
+    """One of them a second name of another's file, which the look counts too: with a limit set,
+    du measures every one of them."""
+    made = made_workspace(client, ALICE, "alpha")
+    work = Path(layout_of(app, made).work)
+    (work / "src").mkdir()
+    (work / "src" / "f").write_bytes(b"f")
+    (work / "a.txt").write_bytes(b"a")
+    (work / "second.txt").hardlink_to(work / "a.txt")
+    (work / "left.txt").write_bytes(b"left")
+    limit = {"folder_download_limit_mb": 1}
+    assert client.put(SETTINGS, json=limit, headers=changing(ALICE)).status_code == 200
+    chosen = {"path": "work", "names": ["src", "a.txt", "second.txt"]}
+    r = client.post(f"{files_of(made)}/download/check", json=chosen, headers=changing(ALICE))
+    assert r.status_code == 200, r.text
+    looked = r.json()
+    assert looked["name"] == "work-selection.zip" and looked["size"] >= 3
+    selection = {"selection": looked["selection"]}
+    r = client.get(f"{files_of(made)}/download", params=selection, headers=NAVIGATION)
+    assert r.status_code == 200, r.text
+    assert r.headers["content-disposition"] == 'attachment; filename="work-selection.zip"'
+    archive = zipfile.ZipFile(io.BytesIO(r.content))
+    files = {n: archive.read(n) for n in archive.namelist() if not n.endswith("/")}
+    assert files == {"src/f": b"f", "a.txt": b"a", "second.txt": b"a"}
+    target = 'alpha/work: ["src", "a.txt", "second.txt"]'
+    assert rows(settings, "workspace.files.download") == [(target, "ok")]
+
+
 def test_the_resolver_refuses_escapes_and_hidden_folders_and_lets_a_link_inside_through(
     app, client
 ):

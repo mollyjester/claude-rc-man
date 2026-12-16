@@ -1,9 +1,8 @@
 # Audit trail
 
 rcman records every request that changes something: who made it, what they did,
-to what, and whether it worked; when a **Terminal** tab opens and closes; each download of a
-workspace's files; and, for a
-workspace's [forwarded ports](installation.md#forwarded-ports), each way in handed out, each
+to what, and whether it worked; when a **Terminal** tab opens and closes; each download from a
+**Files** tab; and, for a workspace's [forwarded ports](installation.md#forwarded-ports), each way in handed out, each
 session begun and each WebSocket opened and closed. Other requests that only read are not
 recorded. Administrators read the trail on the
 **Audit trail** page in rcman, in the **Administration** group of the sidebar,
@@ -20,6 +19,10 @@ errors people's pages report, and output rcman does not recognise; both are
 described in [The system journal](journal.md). A page sends each report as a
 request of its own, `POST /api/client-errors`, which is not recorded because it
 changes nothing: a page's report of a failure rcman could not see, written to the journal only.
+Before several files download together, the page sends a request of its own, to
+`POST /api/workspaces/{workspace}/files/download/check` for a workspace and to
+`POST /api/shared/files/download/check` for the shared space. It is not recorded, because
+it only checks whether what was chosen may be downloaded; the download itself is recorded.
 
 Nor are the requests a forwarded port's pages make of the app in the workspace, one by one:
 plain proxied HTTP to a forwarded port is not recorded request by request, since it is the
@@ -39,8 +42,12 @@ address, and its refusal of a request for what is no port's.
 | `workspace.start` | starts a stopped workspace | the workspace's name |
 | `workspace.pause` | pauses a workspace's container, freezing what runs in it; an administrator pausing another person's workspace is recorded as themselves | as for `workspace.stop` |
 | `workspace.resume` | resumes a paused workspace; an administrator resuming another person's workspace is recorded as themselves | as for `workspace.stop` |
-| `workspace.files.download` | downloads a file of a workspace's as it is, or a folder of a workspace's as a zip (see [Files](workspaces.md#files)); recorded once, as the download is let through or refused, so the row does not say every byte arrived | the workspace's name, a slash and the path |
+| `workspace.files.download` | downloads a file of a workspace's as it is, or a folder of a workspace's as a zip (see [Files](workspaces.md#files)); recorded once, as the download is let through or refused, so the row does not say every byte arrived | the workspace's name, a slash and the path; for several entries downloaded together, the workspace's name, the folder's path and their names as a JSON list (`alpha/work/docs: ["a.txt", "b"]`), the first `AUDITED_NAMES` (`backend/rcman/routers/files.py`) of them and how many more there were |
 | `workspace.files.upload` | uploads a file into a folder of a workspace's, or replaces a file there (see [Files](workspaces.md#files)); recorded once, as the upload is let through or refused, so the row does not say every byte arrived | the workspace's name, a slash and the file's path |
+| `workspace.files.delete` | deletes files and folders chosen in a folder of a workspace's, for good (see [Files](workspaces.md#files)); recorded once, as the delete is let through, before anything is deleted, or refused, so the row does not say everything went. What is deleted in a terminal, by Claude or by a program is not recorded | as for several entries downloaded together |
+| `shared.files.download` | downloads from the [shared space](workspaces.md#shared), as from a workspace | as for `workspace.files.download`, with `shared` for the workspace's name |
+| `shared.files.upload` | uploads a file into the shared space, or replaces one there, as in a workspace | as for `workspace.files.upload`, with `shared` for the workspace's name |
+| `shared.files.delete` | deletes files and folders of the shared space, for everyone, as in a workspace; what is deleted in `/shared` from a workspace is not recorded | as for `workspace.files.delete`, with `shared` for the workspace's name |
 | `server.start` | starts a workspace's server | the workspace's name |
 | `server.resume` | resumes a server that stopped | the workspace's name |
 | `server.stop` | stops a server | the workspace's name |

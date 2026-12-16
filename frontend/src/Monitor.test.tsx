@@ -27,6 +27,7 @@ const SNAPSHOT: Snapshot = {
   storage: {
     images_bytes: 13_500_000_000,
     workspace_volumes_bytes: 10_600_000_000,
+    shared_bytes: 4_200_000_000,
     other_volumes_bytes: 20_000_000_000,
     claude_versions_bytes: null,
     total_bytes: null,
@@ -245,11 +246,13 @@ test("the host card shows CPU, memory and each whole filesystem as bars, the Sto
     m.monitorOtherVolumes,
     m.monitorImages,
     m.monitorWorkspaceVolumes,
+    m.monitorShared,
     m.monitorClaudeVersions,
     m.monitorStorageTotal,
   ]);
   expect(read(fact(storage, m.monitorImages))).toBe("13.5 GB");
   expect(read(fact(storage, m.monitorWorkspaceVolumes))).toBe("10.6 GB");
+  expect(read(fact(storage, m.monitorShared))).toBe("4.2 GB");
   expect(read(fact(storage, m.monitorOtherVolumes))).toBe("20 GB");
   expect(read(fact(storage, m.monitorClaudeVersions))).toBe(m.monitorNotKnown);
   expect(read(fact(storage, m.monitorStorageTotal))).toBe(m.monitorNotKnown);

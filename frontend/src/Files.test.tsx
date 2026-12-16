@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi } from "vitest";
 
-import { downloadUrl } from "./api";
+import { downloadUrl, SHARED_FILES } from "./api";
 import { browser } from "./browser";
 import { formatBytes } from "./format";
 import { m } from "./messages";
@@ -40,7 +40,7 @@ const WORK = {
   entries: [
     { name: "node_modules", kind: "folder", size: null, changed: NOW - 7200, target: null },
     { name: "a.txt", kind: "file", size: 2048, changed: NOW - 300, target: null },
-  ],
+  ].map((e) => ({ ...e, deletable: true, downloadable: true })),
   more: 0,
   now: NOW,
 };
@@ -78,7 +78,7 @@ test("Download asks first, then starts the browser's download", async () => {
     await userEvent.click(within(list).getByRole("button", { name: m.filesDownload("a.txt") }));
     await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
     expect(fake.made("GET", `${FILES}/download/check`)[0].query.get("path")).toBe("work/a.txt");
-    expect(download).toHaveBeenCalledWith(downloadUrl(1, "work/a.txt"));
+    expect(download).toHaveBeenCalledWith(downloadUrl(FILES, { path: "work/a.txt" }));
   } finally {
     download.mockRestore();
   }
@@ -179,6 +179,79 @@ test("a name the listing did not show that is already there is asked about after
       expect.stringContaining(m.filesUploadFailed("unlisted.txt")),
     ]),
   );
+});
+
+const pick = (list: HTMLElement, name: string) =>
+  userEvent.click(within(list).getByRole("checkbox", { name }));
+
+test("several entries are selected and deleted after one question", async () => {
+  const left = { ...WORK, entries: [] };
+  let gone = false;
+  const fake = filesApi({
+    [`GET ${FILES}`]: () => (gone ? left : WORK),
+    [`POST ${FILES}/delete`]: () => {
+      gone = true;
+      return { deleted: ["node_modules", "a.txt"], absent: [], failed: [] };
+    },
+  });
+  const { list } = await filesOfWork();
+  expect(screen.getByRole("button", { name: m.filesDelete })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await pick(list, "node_modules");
+  await pick(list, "a.txt");
+  expect(screen.getByText(m.filesSelected(2))).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: m.filesDeleteCount(2) }));
+  const dialog = await screen.findByRole("dialog", { name: m.filesDeleteTitleCount(2) });
+  for (const name of ["node_modules", "a.txt"]) expect(dialog).toHaveTextContent(name);
+  expect(fake.made("POST", `${FILES}/delete`)).toHaveLength(0); // nothing before the answer
+  await userEvent.click(within(dialog).getByRole("button", { name: m.filesDelete }));
+  expect(await screen.findByText(m.filesDeletedCount(2, 2))).toBeInTheDocument();
+  expect(fake.made("POST", `${FILES}/delete`)[0].body).toEqual({
+    path: "work",
+    names: ["node_modules", "a.txt"],
+  });
+  expect(await screen.findByText(m.filesEmpty)).toBeInTheDocument(); // listed again
+  expect(screen.getByRole("button", { name: m.filesDelete })).toHaveFocus();
+});
+
+test("several selected entries download as one zip", async () => {
+  const download = vi.spyOn(browser, "download").mockImplementation(() => {});
+  try {
+    const fake = filesApi({
+      [`POST ${FILES}/download/check`]: {
+        selection: "planted",
+        name: "work-selection.zip",
+        size: null,
+      },
+    });
+    await filesOfWork();
+    await userEvent.click(screen.getByRole("checkbox", { name: m.selectAll }));
+    await userEvent.click(screen.getByRole("button", { name: m.filesDownloadCount(2) }));
+    await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
+    expect(fake.made("POST", `${FILES}/download/check`)[0].body).toEqual({
+      path: "work",
+      names: ["node_modules", "a.txt"],
+    });
+    expect(download).toHaveBeenCalledWith(downloadUrl(FILES, { selection: "planted" }));
+  } finally {
+    download.mockRestore();
+  }
+});
+
+test("the shared space is shown from its own address while the workspace is stopped", async () => {
+  const stopped = { code: "workspace_stopped", title: "planted: stopped" };
+  const halted = { ...ALPHA, state: "halted", startable: true, server_error: stopped };
+  const fake = filesApi({
+    "GET /api/workspaces": { workspaces: [halted], claude_approved: null },
+    [`GET ${SHARED_FILES}`]: { ...WORK, path: "" },
+  });
+  renderApp("/?workspace=1&tab=files&space=shared");
+  const list = await screen.findByRole("list", { name: m.filesAt("", m.filesShared) });
+  expect(await within(list).findByText("a.txt")).toBeInTheDocument();
+  expect(screen.getByRole("radio", { name: m.filesShared })).toBeChecked();
+  expect(fake.made("GET", FILES)).toHaveLength(0);
 });
 
 test("an upload that ends after another folder is opened leaves that folder shown", async () => {

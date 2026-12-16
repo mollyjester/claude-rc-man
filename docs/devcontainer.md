@@ -8,8 +8,9 @@ one it describes ([Building an image](#building-an-image)), and makes the worksp
 container from that image instead of from the default one
 ([`RCMAN_WORKSPACE_IMAGE`](configuration.md)). A file that names no image and builds none is
 applied over the default image: its environment, user and commands are honoured as they
-would be for an image it named. A repository without the file gets the default image. A
-workspace made empty never has a file to read.
+would be for an image it named. A repository without the file gets the default image, and so
+does a workspace made empty, which has no file to read when it is made. At a
+[Rebuild](#rebuilding-a-workspace) every workspace is read for a file, one made empty too.
 
 This page is for administrators: what is supported, what is not, and what follows from it.
 A person sees only the steps and, when something fails, the reason (see
@@ -103,7 +104,7 @@ entry of a label may not carry the keys that describe a build (`build`, `image`,
 |---|---|---|
 | `build.options` | refused | Options for the build command could undo the limits on the builder, so rcman gives it none. |
 | `build.cacheFrom` | refused | Layers taken from other images would be pulled from registries of the repository's choosing, and rcman cannot sign in to a registry. |
-| `mounts` | refused | rcman mounts nothing a repository asks for: a workspace's storage is its volume and its /tmp. |
+| `mounts` | refused | rcman mounts nothing a repository asks for: a workspace's storage is its volume, its /tmp and the shared space. |
 | `workspaceMount` | refused | rcman decides where a workspace's files are. |
 | `workspaceFolder` | refused | rcman decides where a workspace's files are. |
 | `runArgs` | refused | Arguments for the container engine could undo the limits rcman puts on a workspace. |
@@ -453,7 +454,8 @@ the person's workspaces share, and any command in a workspace can read those fil
 it does (see [When the sign-in disappears](claude-account.md#when-the-sign-in-disappears)).
 Treat a repository's lifecycle commands as the repository's code run with the person's token
 and their Claude sign-in. rcman keeps them from other people's workspaces and from rcman, not
-from the person's own.
+from the person's own, nor from the [shared space](workspaces.md#shared), where they can read,
+change and delete what anyone put.
 
 ## When a configuration is refused
 
@@ -479,7 +481,10 @@ the file and its Dockerfile when the workspace is made and when it is rebuilt, a
 person when the file in the workspace's work folder differs from it; the person then asks
 for a **Rebuild** (see [Workspaces](workspaces.md)), which makes the container again from what
 the file asks for now, on the same volume, keeping what is in the work folder. The file read is
-the one in the workspace as it is then, changed there or pulled. A workspace with no file, or
+the one in the workspace as it is then, changed there or pulled, or, in a workspace made empty,
+put there by the person, by Claude or with a repository cloned into the work folder by hand: its
+image is used and its commands run as a repository's are, held to the same policy. Until such a
+workspace is rebuilt, any file in it counts as a change. A workspace with no file, or
 with a file that names no image and builds none, is rebuilt from rcman's current default
 image, so a Rebuild is also how a workspace moves to a newer default image; a file removed
 makes the workspace from the default image again, and a file added makes it from the file's

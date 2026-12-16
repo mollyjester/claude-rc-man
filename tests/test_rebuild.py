@@ -22,7 +22,15 @@ from rcman import devcontainer as dc
 from rcman import runtime as rt
 from rcman import workspaces as ws
 
-from tests.conftest import as_user, changing, ended, host_runtime, recorded_steps, signed_in
+from tests.conftest import (
+    as_user,
+    changing,
+    ended,
+    host_runtime,
+    made_workspace,
+    recorded_steps,
+    signed_in,
+)
 from tests.git_fixtures import fixture_git, make_repo
 from tests.test_clone import ALICE, cloned, entry, row
 from tests.test_devcontainer_flow import (
@@ -323,6 +331,18 @@ def test_a_rebuild_makes_the_container_again_from_the_new_image_on_the_same_volu
         found["name"],
         "ok",
     )
+
+
+def test_a_workspace_made_empty_is_rebuilt_from_the_default_image(client, runtime):
+    """One cloned from no repository, and with no devcontainer.json in its work folder, is of the
+    current default image afterwards, its work kept."""
+    runtime.default_id = OLD_ID
+    found = made_workspace(client, ALICE)
+    keep_work(runtime, found)
+    runtime.default_id = NEW_ID
+    done = rebuilt(client, found["id"])
+    assert (done["state"], done["rebuild"]["error"]) == ("ready", None)
+    assert spec_of(runtime, found).image_id == NEW_ID and work_kept(runtime, found)
 
 
 def test_a_built_image_is_built_as_next_and_moved_to_latest_at_the_commit(

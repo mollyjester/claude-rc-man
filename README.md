@@ -26,8 +26,11 @@ Implemented and tested:
   and where the cloud environment Remote Control describes to Claude differs from it.
 - **A terminal in each workspace**: a shell in the workspace's panel, as the
   container's own user, one per workspace.
-- **A workspace's files in the browser**: download a file, or a folder as a zip, and upload
-  files into a folder, from the workspace's panel.
+- **A workspace's files in the browser**: download a file, or a folder or several files as a zip,
+  upload files into a folder, and delete them, from the workspace's panel; and the same in the space
+  everyone shares.
+- **A space everyone shares**: `/shared` in every workspace, where what anyone puts is everyone's
+  to read, change and delete (see [docs/workspaces.md](docs/workspaces.md#shared)).
 - **Containers in a workspace**: Podman, as `podman`, in workspaces of the
   default image or of an image with Podman of its own, kept inside the workspace, sharing
   its network, or, with `--network=pasta`, on a network of their own inside it; and Docker
@@ -36,7 +39,7 @@ Implemented and tested:
   image with Docker Engine of its own (elsewhere `docker` is Podman).
 - **git and gh in workspaces**: each person's commit author and GitHub token shared by
   all their workspaces, for git and for `gh`, and the Changes section of a workspace's panel.
-- **A repository's devcontainer.json**, read when a workspace is cloned: an
+- **A repository's devcontainer.json**, read when a workspace is cloned or rebuilt: an
   image or a Dockerfile and features, built in a sandbox of their own, or
   rcman's default image, with the
   user, the environment and the lifecycle commands; what a workspace may not ask

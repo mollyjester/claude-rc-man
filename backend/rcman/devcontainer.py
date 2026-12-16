@@ -313,8 +313,8 @@ POLICY: dict[str, Policy] = {
     ),
     "overrideFeatureInstallOrder": _honour("The order features are installed in."),
     "mounts": _refuse(
-        "rcman mounts nothing a repository asks for: a workspace's storage is its volume and its "
-        "/tmp."
+        "rcman mounts nothing a repository asks for: a workspace's storage is its volume, its "
+        "/tmp and the shared space."
     ),
     "workspaceMount": _refuse("rcman decides where a workspace's files are."),
     "workspaceFolder": _refuse("rcman decides where a workspace's files are."),

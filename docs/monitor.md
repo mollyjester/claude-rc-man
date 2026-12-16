@@ -39,6 +39,7 @@ before.
     those a build or a load that was killed leaves, until rcman's check of Podman's
     storage removes them once they are old enough (see [the journal](journal.md)).
   - **Workspace volumes**: each workspace's volume and the volume at its `/tmp`.
+  - **Shared**: the [space everyone shares](workspaces.md#shared).
   - **Other volumes**: every other volume of rcman's Podman, such as the one that
     holds a person's Claude sign-in and git folder.
   - **Claude Code versions**: the Claude Code versions rcman keeps for workspaces
@@ -184,10 +185,10 @@ The page itself reads the figures again every few seconds whatever the intervals
 - containers that run inside a workspace, Podman's and Docker Engine's, as rows of their own:
   their CPU, memory and processes, Docker's daemons among them, count in their workspace's, and
   what they store in its volume or its `/tmp` counts in its disk;
-- rcman's other containers: sign-in containers, builders and the check of a
-  Claude Code version;
-- images, and the volume that holds a person's Claude sign-in and git folder, in a
-  person's disk; both are under **Storage**;
+- rcman's other containers: sign-in containers, builders, the check of a
+  Claude Code version and the one that keeps the shared space;
+- images, what is in the shared space, whoever put it there, and the volume that holds a
+  person's Claude sign-in and git folder, in a person's disk; all are under **Storage**;
 - in **Storage**, the workspace containers' own layers, what each container wrote
   outside its volumes, which are in each workspace's **Disk** in the **Containers**
   table instead;

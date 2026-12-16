@@ -28,6 +28,9 @@ log = logging.getLogger("rcman.audit")
 log.setLevel(logging.INFO)
 
 
+_LOOKED_AT = (
+    "it only checks whether what was chosen may be downloaded; the download itself is recorded"
+)
 # (path, method): reason. A changing route listed here records nothing; its
 # reason also appears in docs/audit.md.
 EXEMPT: dict[tuple[str, ...], str] = {
@@ -35,6 +38,8 @@ EXEMPT: dict[tuple[str, ...], str] = {
         "changes nothing: a page's report of a failure rcman could not see, "
         "written to the journal only"
     ),
+    ("/api/workspaces/{workspace}/files/download/check", "POST"): _LOOKED_AT,
+    ("/api/shared/files/download/check", "POST"): _LOOKED_AT,
 }
 
 # The results an event can have besides the code of the error the request failed
