@@ -942,6 +942,13 @@ nothing else (no variants, refusals, edge cases or timing).
   is not root, with subordinate ids written as the nest's test writes them, running a container
   on a daemon of their own, whose TERM handler has run after a Stop and a Start, their image
   kept.
+- `tests/container/test_shared_in_podman.py`: the shared space between two people's workspaces, one of
+  them with swapped ids: what one makes, the other changes and deletes at once; what one copies in
+  with its modes kept, the other does after a pass, from when git refuses a repository there to its
+  own maker; and the space's container deletes what no pass has opened. That container's loop is
+  stopped (`kill -STOP`), so that every pass but the first is the test's. The engine's shared
+  volume is its own, as all its storage is, and any service a module starts on the engine makes
+  the space's container there too.
 - `tests/container/test_terminal_in_podman.py`: what is typed reaching the Terminal tab's shell and
   coming back.
 - `tests/container/test_forward_in_podman.py`: one payload through the relay both ways, then its
@@ -998,7 +1005,7 @@ snapshot is removed when the session ends.
 |---|---|
 | `tests/` | The test suite; `tests/test_<name>.py` tests the module `<name>.py`, wherever it is, `tests/` included, where there is one |
 | `tests/fakes/` | The fake `claude`, its fixtures and the screens observed on a live server — see [fake-claude.md](fake-claude.md); Podman's default seccomp profile as recorded (`podman-seccomp.json`), which `tests/test_seccomp.py` derives the workspaces' profile from; Podman's help for the subcommands `publish.sh` reads and for its global options, recorded from the default image's Podman (`podman-help/`), which `tests/test_podman_wrapper.py` holds the wrapper's lists to; RootlessKit's and dockerd's help, recorded from the default image's Docker Engine packages, with their versions beside them (`docker-help/`), which `tests/test_podman_wrapper.py` holds `docker.sh`'s arguments to; and what the monitor reads of Podman, recorded from Podman on the tests' engine (`podman-monitor/`: `system df -v` with one workspace and with two, `container inspect`, `podman info` and `system df --format json`'s summary), which `tests/test_monitor.py` reads; `podman images -a --format json` of a plain build's leaf, its nameless step image and its base, recorded from Podman on the tests' engine (`podman-images/images-a.json`), which `tests/test_runtime.py` reads, these and the seccomp profile copies of one point in time, recorded again when the product starts failing against real Podman; and Ubuntu's own `/etc/caddy/Caddyfile`, the caddy package's conffile (`ubuntu-Caddyfile`), which `tests/test_install.py` edits with the installer's `edit_caddyfile` and holds to the package's md5 |
-| `helpers/` | What the backend shares with the installer and the fake `claude`, the standard library only: the rules values are refused by, what Claude's screens mean, running git, Claude Code's releases and their checked download (`claude_release.py`), and the checks a Claude Code version is held to with the canary program that runs them (`claude_checks.py`, `claude_canary.py`) |
+| `helpers/` | What the backend shares with the installer and the fake `claude`, the standard library only: the rules values are refused by, what Claude's screens mean, running git, Claude Code's releases and their checked download (`claude_release.py`), and the checks a Claude Code version is held to with the canary program that runs them (`claude_checks.py`, `claude_canary.py`); and what the shared space's container runs (`shared_space.py`) |
 | `backend/` | The FastAPI application — see [backend.md](backend.md) |
 | `frontend/` | The React application, its component tests and the screenshot capture — see [frontend.md](frontend.md) |
 | `tests/container/` | The container suites, what they run in their containers, and the system image they run rcman's installer in (`tests/container/system/`) |

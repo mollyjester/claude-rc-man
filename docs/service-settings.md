@@ -49,10 +49,11 @@ than the absolute lifetime. The defaults, and the shortest and longest each take
 
 ## Files
 
-What may be downloaded from the files of a workspace (see [Files](workspaces.md#files)):
-**Largest folder download (MB)**, the largest folder that downloads as a zip, in megabytes of a
-million bytes, a whole number, where 0 means no limit. A single file's download is never
-limited. A folder over the limit is refused before anything downloads, with its size and the
+What may be downloaded from the files of a workspace and from the shared space (see
+[Files](workspaces.md#files)): **Largest zip download (MB)**, the most that may go into one zip,
+in megabytes of a million bytes, a whole number, where 0 means no limit. It holds for a folder,
+and for the total of several files and folders downloaded together. A single file's download is
+never limited. What is over the limit is refused before anything downloads, with its size and the
 limit. The default, and the largest value it
 takes, are in `backend/rcman/files_settings.py`. Saving it is recorded in the
 [audit trail](audit.md) as `files.settings`.

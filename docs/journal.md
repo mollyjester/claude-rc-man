@@ -64,11 +64,16 @@ forwarded ports leave behind come from the logger `rcman.forwards`: that a relay
 a workspace was ended, at info level, and that what a workspace's relays left could not be read,
 at warning level.
 
-Those about downloads and uploads of a workspace's [files](workspaces.md#files) come from the
-logger `rcman.transfers`: one ended by a Stop, a Rebuild or a deletion, at info level; and, at
-warning level, one that did not start, or that ended without the workspace passing it whole, and
-whatever else the **Files** tab asked of the workspace and it did not answer, such as a listing,
-each with what the workspace said. They never hold what was downloaded or uploaded.
+Those about downloads, uploads and deletes in the [Files](workspaces.md#files) tab come from the
+logger `rcman.transfers`: one ended by a Stop, a Pause, a Rebuild or a deletion, at info level; and,
+at warning level, one that did not start, or that ended before it was whole or done, and
+whatever else the tab asked of the workspace or the shared space and it did not answer, such as a
+listing, each with what was said there, which can name a file. They never hold what was downloaded or
+uploaded.
+
+Those about the [shared space](workspaces.md#shared) come from the logger `rcman.shared`, at warning
+level: that its container could not be started or looked at, with why, once until it runs again,
+though rcman goes on trying; and that rcman stopped while it was being started.
 
 Those about [Microsoft sign-in](service-settings.md#microsoft-sign-in) come from the logger
 `rcman.microsoft`, at warning level, one line for each sign-in:

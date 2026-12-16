@@ -1,7 +1,7 @@
-"""The settings of a workspace's files, for administrators (routers/files_settings.py, the Service
-settings page): the largest folder a person may download as a zip from the Files tab
-(routers/files.py), in decimal megabytes (10**6 bytes), 0 for no limit. A single file's download
-is never limited.
+"""The settings of the Files tab, for administrators (routers/files_settings.py, the Service
+settings page): the largest zip a person may download there, of a folder or of entries chosen
+together (routers/files.py), from a workspace or the shared space, in decimal megabytes (10**6
+bytes), 0 for no limit. A single file's download is never limited.
 
 They are kept in the table ``files_settings``, one row (``id = 1``) the first save makes; no row
 is ``DEFAULTS``.
@@ -23,15 +23,16 @@ MEGABYTE = 10**6
 
 
 class FilesSettings(BaseModel):
-    """What may be downloaded from a workspace. Every one is sent on a save."""
+    """What may be downloaded in the Files tab. Every one is sent on a save."""
 
     folder_download_limit_mb: Annotated[
         StrictInt,
         Field(
             ge=0,
             le=FOLDER_LIMIT_MB_MAX,
-            description="The largest folder a person may download, in megabytes of a million "
-            "bytes; 0 for no limit.",
+            description="The largest zip a person may download, of a folder or of several files "
+            "and folders together, by what goes into it, in megabytes of a million bytes; 0 for "
+            "no limit.",
         ),
     ]
 

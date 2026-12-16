@@ -629,6 +629,8 @@ const folder = (path: string, entries: [string, string][]) => ({
     size: kind === "file" ? 10 : null,
     changed: 1_800_000_000 - 60,
     target: null,
+    deletable: true,
+    downloadable: true,
   })),
   more: 0,
   now: 1_800_000_000,

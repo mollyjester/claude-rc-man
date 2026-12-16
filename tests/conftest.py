@@ -564,6 +564,18 @@ CALLS = {
         "params": {"path": "work", "name": "x.txt"},
         "content": b"x",
     },
+    ("POST", "/api/workspaces/{workspace}/files/download/check"): {
+        "json": {"path": "work", "names": ["x.txt"]}
+    },
+    ("POST", "/api/workspaces/{workspace}/files/delete"): {
+        "json": {"path": "work", "names": ["x.txt"]}
+    },
+    ("GET", "/api/shared/files"): {"params": {"path": ""}},
+    ("GET", "/api/shared/files/download/check"): {"params": {"path": "x.txt"}},
+    ("GET", "/api/shared/files/download"): {"params": {"path": "x.txt"}},
+    ("PUT", "/api/shared/files"): {"params": {"path": "", "name": "x.txt"}, "content": b"x"},
+    ("POST", "/api/shared/files/download/check"): {"json": {"path": "", "names": ["x.txt"]}},
+    ("POST", "/api/shared/files/delete"): {"json": {"path": "", "names": ["x.txt"]}},
     ("PATCH", "/api/me/settings"): {"json": {"prefix": "alice"}},
     ("POST", "/api/me/sign-out"): {"json": {"keep_sessions": True}},
     ("POST", "/api/git/stage"): {"json": {"workspace": 1, "files": ["README.md"]}},

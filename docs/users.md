@@ -51,7 +51,8 @@ started, and the removal waits for it to go, for a while at most (`MADE_WITHIN_S
 rcman stops meanwhile, the removal says so: they stay unable to sign in,
 and rcman finishes removing them once the workspace is gone, at the latest when
 it next starts. Removed on the **People** page, a workspace of theirs that is being stopped,
-paused or started is deleted once that is done, within the same while. Anyone may be removed — yourself and the last administrator too: root can
+paused or started is deleted once that is done, within the same while. What they put in the
+[shared space](workspaces.md#shared) stays, and is everyone's as before. Anyone may be removed — yourself and the last administrator too: root can
 always add an administrator again with `rcman-admin`.
 
 ## Seeing who is there
@@ -131,7 +132,12 @@ value, or `none` for no limit; an option left out leaves that limit as it is.
   against its limits; what Docker's own resource options do there is in
   [Docker Engine](workspaces.md#docker-engine). Signing in, signing out and
   the housekeeping of rcman, and the check of a Claude Code version, are not, so
-  a full limit never stops anyone signing out. Disk and I/O cannot be limited.
+  a full limit never stops anyone signing out. The container that keeps the
+  [shared space](workspaces.md#shared) has fixed limits of its own (`SHARED_LIMITS` in
+  `backend/rcman/limits.py`) and counts against nobody's. Where it runs out of memory, the
+  largest program in it is ended: a download, an upload or a delete under way there fails, or the
+  container ends and rcman soon makes it again, with every file kept. Disk and I/O cannot be limited, the
+  shared space's included.
   The network helper of each workspace is outside every limit. Where no limit
   is set, a runaway program is bounded by the kernel alone.
 - They last. The limits are kept in rcman's database and survive a restart

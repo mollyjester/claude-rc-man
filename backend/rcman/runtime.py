@@ -18,8 +18,12 @@ own storage and named for the workspace (``built_name``).
 Limits on what a person's workspaces, and each workspace, may use (limits.py) are properties of
 systemd slices in rcman's user manager, set with ``systemctl --user`` (``apply_limits``): a
 workspace's container is made in its workspace's slice, the builder in the slice of the person
-who asked for the build, and nothing else in any slice, so that signing out and the housekeeping
-are never held up by a cap that is full.
+who asked for the build, the shared space's container in one of its own, and nothing else in any
+slice, so that signing out and the housekeeping are never held up by a cap that is full.
+
+The *shared space* is one volume that every workspace binds at SHARED_MOUNT, open to everyone.
+One container, the *keeper* (``start_shared``), keeps it so, with the passes of
+helpers/shared_space.py, and is how rcman reaches what is in it.
 
 A candidate Claude Code version is tried by the *canary* (``run_canary``): a throwaway container
 in the builder's uid range with no network, which runs the checks of helpers/claude_canary.py
@@ -230,6 +234,26 @@ HELPERS_DIR = Path(helpers.__file__).resolve().parent
 CANARY_TMP = "/tmp"
 # How long the checks may take in all: every check's own limit, and one more for the container.
 CANARY_SECONDS = (len(claude_checks.CHECKS) + 1) * claude_checks.TIMEOUT
+# The shared space: one volume that everyone's workspaces bind at SHARED_MOUNT, and the container
+# of the same name that keeps what is in it open to everyone and reaches it for rcman
+# (``start_shared``). Both carry only LABEL_SHARED: no person's, and no workspace's.
+SHARED_NAME = "rcman-shared"
+SHARED_MOUNT = "/shared"
+LABEL_SHARED = "rcman.shared"
+# How every container mounts it: no device and no set-id program in it means anything.
+SHARED_OPTIONS = "nosuid,nodev"
+# What its container runs of rcman's helpers, as ``python3 -m`` takes it, and where they are there.
+SHARED_PASS = (f"{HELPERS_DIR.name}.shared_space", SHARED_MOUNT)
+SHARED_HELPERS_MOUNT = "/keeper"
+# The size of its runtime folder, a tmpfs, which holds the pidfiles of the streams in it alone:
+# it is reached by execs and streams, never through a channel.
+SHARED_RUN_BYTES = 1024 * 1024
+SHARED_ZIP = "shared.zip"  # what everything in it is saved as
+NOT_THE_SHARED_VOLUME = (
+    f"Podman's volume {SHARED_NAME} lacks the label {LABEL_SHARED}=1 of the space everyone "
+    "shares, so rcman does not use it and can make no workspace: an administrator has to make "
+    "the volume again with the label"
+)
 # The name a folder starts with in which an image copied out of a builder is staged.
 STAGING_PREFIX = "rcman-image-"
 # What a builder container and its volume carry besides the person: which workspace's build it is.
@@ -561,11 +585,22 @@ class RuntimeFailed(Exception):
     """Podman, or the host runtime, refused or failed; the message is what it said."""
 
 
-class InstructionsMissing(RuntimeFailed):
-    """A file of the instructions for Claude is not in the tools: the installation's to put
-    right, never the image's."""
+class InstallationFault(RuntimeFailed):
+    """What every workspace's container needs of this installation is not right: an
+    administrator's to put right, never the image's fault."""
+
+
+class InstructionsMissing(InstallationFault):
+    """A file of the instructions for Claude is not in the tools."""
 
     def __init__(self, message: str = INSTRUCTIONS_MISSING):
+        super().__init__(message)
+
+
+class NotTheSharedVolume(InstallationFault):
+    """A volume has the shared space's name and not its label."""
+
+    def __init__(self, message: str = NOT_THE_SHARED_VOLUME):
         super().__init__(message)
 
 
@@ -682,6 +717,10 @@ class Layout:
     # files: its own folders but the work folder, and what the runtime keeps there.
     volume: str = ""
     hidden: tuple[str, ...] = ()
+    # The names at its top that are shown and never deleted: the work folder, where a server runs.
+    kept: tuple[str, ...] = ()
+    # What the zip of everything at its top is saved as.
+    top_zip: str = "rcman.zip"
     # The bsdtar that writes a folder's zip (files.py), by its path; none where there is none.
     bsdtar: str = ""
 
@@ -1033,6 +1072,14 @@ class Runtime(ABC):
         that could not be made again. None where the runtime binds none."""
         return None
 
+    def check_makeable(self) -> None:
+        """Refuse what would fail every ``create`` in this installation, asked before a container
+        is discarded that could not be made again: an InstallationFault where the instructions
+        for Claude are missing or the shared volume is not the shared space."""
+        missing = self.instructions_ready()
+        if missing is not None:
+            raise InstructionsMissing(missing)
+
     @abstractmethod
     def start(self, name: str) -> None: ...
 
@@ -1258,6 +1305,13 @@ class Runtime(ABC):
     @abstractmethod
     def end_sign_in(self, name: str) -> None:
         """Remove a sign-in container; nothing for one that is gone."""
+
+    @abstractmethod
+    def start_shared(self) -> None:
+        """Make the shared space where it is not there, and make and start its own container,
+        called SHARED_NAME, again on the files that are there: the one way rcman reaches them
+        (``layout``, ``exec``, ``channel`` and ``stream`` of SHARED_NAME). It keeps them open to
+        everyone and is no workspace."""
 
     @abstractmethod
     def apply_limits(self, person: int, workspace: int | None, held: Limits) -> None:
@@ -1500,7 +1554,12 @@ PODMAN_LAYOUT = Layout(
     busybox=f"{TOOLS_MOUNT}/bin/busybox",
     volume=VOLUME_MOUNT,
     hidden=(CONFIG, HOME, CONTAINERS),
+    kept=(WORK,),
     bsdtar=f"{TOOLS_MOUNT}/bin/bsdtar",
+)
+# The shared space's, in its own container: everything in it is the people's files.
+SHARED_LAYOUT = dataclasses.replace(
+    PODMAN_LAYOUT, work=SHARED_MOUNT, volume=SHARED_MOUNT, hidden=(), kept=(), top_zip=SHARED_ZIP
 )
 
 
@@ -1518,9 +1577,12 @@ class PodmanRuntime(Runtime):
         # sweeping the staging folders exclusive of each other.
         self._staging_lock = threading.Lock()
         self._active_builds = 0
+        # Held while the shared volume is made: workspaces are made at the same time, and Podman
+        # does not say that two of its ``volume create --ignore`` at once both succeed.
+        self._sharing = threading.Lock()
 
     def layout(self, name: str) -> Layout:
-        return PODMAN_LAYOUT
+        return SHARED_LAYOUT if name == SHARED_NAME else PODMAN_LAYOUT
 
     def _argv(self, *args: str) -> list[str]:
         return [self.config.podman, "--remote", "--url", f"unix://{self.config.socket}", *args]
@@ -1726,6 +1788,7 @@ class PodmanRuntime(Runtime):
         else:
             self._own_volume(spec)
         self.ensure_account(spec.person, spec.slot)
+        shared = self._shared_mountpoint()
         mapped = spec.uid != 0 or spec.gid != 0
         if mapped:
             self._prepare_folders(spec)
@@ -1761,8 +1824,11 @@ class PodmanRuntime(Runtime):
                 # An anonymous volume, made and attached in this run and removed with the container.
                 f"--volume={TMP_MOUNT}",
                 *self._mounts(spec.person, owned=mapped),
-                # What Claude is told; not in _mounts, which the sign-in container shares.
+                # What Claude is told, and the shared space; not in _mounts, which the sign-in
+                # container shares. The space is bound by its path, as a volume mounted by name is
+                # given to the container's root where no container has mounted it yet.
                 f"--volume={told}:{instructions.MANAGED}:ro",
+                f"--volume={shared}:{SHARED_MOUNT}:{SHARED_OPTIONS}",
                 *self._root_podman_state(),
                 # Where the process starts is the volume's mount, which exists and is the user's;
                 # the image's own working folder may be one the user cannot enter.
@@ -1791,6 +1857,10 @@ class PodmanRuntime(Runtime):
         if all((folder / name).is_file() for name in instructions.FILES):
             return None
         return INSTRUCTIONS_MISSING
+
+    def check_makeable(self) -> None:
+        super().check_makeable()
+        self._shared_mountpoint()
 
     def _instructions(self, spec: Spec) -> Path:
         """The file of the instructions for Claude the workspace is told, as whether it is of
@@ -2995,6 +3065,97 @@ class PodmanRuntime(Runtime):
     def end_sign_in(self, name: str) -> None:
         self._remove_container(name)
 
+    # --- the shared space -------------------------------------------------------------
+
+    def _shared_mountpoint(self) -> str:
+        """Where the shared volume's files are, the volume made where it is not there. One that is
+        there is left as it is, and is used only if it is labelled the shared space."""
+        with self._sharing:
+            self._podman("volume", "create", "--ignore", f"--label={LABEL_SHARED}=1", SHARED_NAME)
+        found = self._podman("volume", "inspect", SHARED_NAME)
+        try:
+            (volume,) = json.loads(found.stdout)
+            labels, mountpoint = volume.get("Labels") or {}, str(volume["Mountpoint"])
+            ours = labels.get(LABEL_SHARED) == "1"
+        except ValueError, KeyError, TypeError, AttributeError:
+            raise RuntimeFailed(f"the volume {SHARED_NAME} could not be read") from None
+        if not ours:
+            raise NotTheSharedVolume
+        if not mountpoint.startswith("/"):
+            raise RuntimeFailed(f"the volume {SHARED_NAME} has no mountpoint")
+        return mountpoint
+
+    def _everyones_ids(self) -> list[str]:
+        """The uid and gid maps of the shared space's container: every id of every person's range
+        is itself, so that it reaches what anyone left there, and its root is an id of slot 0 that
+        is nobody else's, never rcman's own account, which is that slot's first. How many ids
+        there are is Podman's to say."""
+        proc = self._podman("info", "--format", "json")
+        size = self.config.range
+        maps = []
+        try:
+            for kind in ("uidmap", "gidmap"):
+                held = json.loads(proc.stdout)["host"]["idMappings"][kind]
+                end = max(int(part["container_id"]) + int(part["size"]) for part in held)
+                if end <= size:
+                    raise RuntimeFailed("rcman's account has no ids beyond slot 0's range")
+                maps += [f"--{kind}=0:1:{size - 1}", f"--{kind}={size}:{size}:{end - size}"]
+        except ValueError, KeyError, TypeError:
+            raise RuntimeFailed("podman info named no ids") from None
+        return maps
+
+    def _limit_shared(self) -> None:
+        self._systemctl(
+            "set-property", "--runtime", limits.SHARED_SLICE, *limits.SHARED_LIMITS.properties()
+        )
+
+    def start_shared(self) -> None:
+        self._shared_mountpoint()  # made with its label, not by the run
+        ids = self._everyones_ids()
+        self._remove_container(SHARED_NAME)
+        if self.config.slices:
+            self._limit_shared()
+        try:
+            self._podman(
+                "run",
+                "--detach",
+                f"--name={SHARED_NAME}",
+                f"--hostname={SHARED_NAME}",
+                f"--label={LABEL_SHARED}=1",
+                "--init",
+                "--network=none",
+                "--read-only",
+                # Else /tmp, /run and others are tmpfs that can be written to.
+                "--read-only-tmpfs=false",
+                "--cap-drop=all",
+                # To enter, change and delete what is anyone's, and to take it as its own.
+                "--cap-add=dac_override",
+                "--cap-add=fowner",
+                "--cap-add=chown",
+                "--security-opt=no-new-privileges",
+                *([f"--cgroup-parent={limits.SHARED_SLICE}"] if self.config.slices else []),
+                "--pids-limit=-1",  # the slice's is the limit, as a workspace's is
+                *ids,
+                # By its name: Podman gives the top of a volume to the root of the first container
+                # that mounts it so.
+                f"--volume={SHARED_NAME}:{SHARED_MOUNT}:{SHARED_OPTIONS}",
+                f"--volume={self.config.tools_dir}:{TOOLS_MOUNT}:ro",
+                f"--volume={HELPERS_DIR}:{SHARED_HELPERS_MOUNT}/{HELPERS_DIR.name}:ro",
+                f"--tmpfs={RUN_MOUNT}:mode=0700,size={SHARED_RUN_BYTES}",
+                f"--workdir={SHARED_HELPERS_MOUNT}",
+                "--env=PYTHONDONTWRITEBYTECODE=1",
+                f"--env=PYTHONPATH={SHARED_HELPERS_MOUNT}",
+                "--pull=never",
+                self.config.image,
+                "python3",
+                "-m",
+                *SHARED_PASS,
+                timeout=IMAGE_CREATE_TIMEOUT,  # it may copy the image for its ids
+            )
+        except RuntimeFailed:
+            self._discard_unmade(SHARED_NAME)
+            raise
+
     def end_canary(self, name: str) -> None:
         self._remove_container(name)
 
@@ -3213,8 +3374,9 @@ class HostRuntime(Runtime):
         self.monitor_calls: list[tuple] = []
 
     def layout(self, name: str) -> Layout:
+        """The shared space's has its files in a folder of their own beside its runtime folder."""
         volume = self.root / name
-        return Layout(
+        found = Layout(
             work=str(volume / WORK),
             config=str(volume / CONFIG),
             home=str(volume / HOME),
@@ -3264,8 +3426,21 @@ class HostRuntime(Runtime):
                 ".labels",
                 ".owner",
             ),  # fmt: skip
+            kept=(WORK,),
             bsdtar=shutil.which("bsdtar", path="/usr/bin:/bin") or "",
         )
+        if name != SHARED_NAME:
+            return found
+        files = str(volume / "files")
+        return dataclasses.replace(
+            found, work=files, volume=files, hidden=(), kept=(), top_zip=SHARED_ZIP
+        )
+
+    def start_shared(self) -> None:
+        """The shared space's folder: the host's own user reaches all of it, so nothing keeps it
+        open, and no workspace here has it mounted."""
+        Path(self.layout(SHARED_NAME).volume).mkdir(parents=True, exist_ok=True)
+        self.start(SHARED_NAME)
 
     def wait_ready(self, timeout: float) -> None:
         deadline = time.monotonic() + timeout

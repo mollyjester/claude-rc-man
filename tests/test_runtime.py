@@ -64,8 +64,13 @@ def test_every_contract_case_is_run_here():
 # --- what the Podman runtime asks of podman ---------------------------------------------
 
 
+# The shared volume as Podman inspects it.
+SHARED_VOLUME = [{"Labels": {rt.LABEL_SHARED: "1"}, "Mountpoint": "/volumes/rcman-shared/_data"}]
+
+
 class Recorder:
-    """Stands in for podman: records each argv and answers from a script by verb."""
+    """Stands in for podman: records each argv and answers from a script by verb; the shared
+    volume is always there."""
 
     def __init__(self, tmp_path: Path, answers: dict[str, tuple[int, str, str]]):
         self.log = tmp_path / "calls"
@@ -81,6 +86,8 @@ class Recorder:
             f"answers = {json.dumps(script)}\n"
             "words = [a for a in sys.argv[1:] if not a.startswith(('-', 'unix:'))]\n"
             "verb = ' '.join(words[:2]) if ' '.join(words[:2]) in answers else words[0]\n"
+            f"if words[0] == 'volume' and words[-1] == {rt.SHARED_NAME!r}:\n"
+            f"    print({json.dumps(SHARED_VOLUME)!r}); sys.exit(0)\n"
             "if 'json .Labels' in ' '.join(sys.argv[1:]) and verb + ' labels' in answers:\n"
             "    verb += ' labels'  # asking a volume for its labels\n"
             "code, out, err = answers.get(verb, [0, '', ''])\n"
@@ -147,6 +154,7 @@ def test_a_workspace_container_is_made_as_the_design_says(tmp_path):
         f"--workdir={rt.VOLUME_MOUNT}",
         f"--volume={MOUNTPOINT}/{rt.CREDENTIALS}:{rt.VOLUME_MOUNT}/{rt.CONFIG}/{rt.CREDENTIALS}",
         f"--volume={MOUNTPOINT}/{rt.GIT_DIR}:{rt.VOLUME_MOUNT}/{rt.HOME}/.config/git",
+        "--volume=/volumes/rcman-shared/_data:/shared:nosuid,nodev",
     ):
         assert option in run, option
     assert [a for a in run if a.startswith("--cgroup-parent")] == [
@@ -791,6 +799,57 @@ def test_the_canary_is_a_throwaway_container_that_can_only_run_the_checks(tmp_pa
     ]
 
 
+# --- the shared space ---------------------------------------------------------------------------
+
+PODMAN_INFO = REPO / "tests" / "fakes" / "podman-monitor" / "info.json"
+
+
+def shared_recorder(tmp_path: Path) -> Recorder:
+    """A podman whose account has the product's slot 0 and one person's slot of ids."""
+    info = json.loads(PODMAN_INFO.read_text())
+    held = [{"container_id": 0, "host_id": 100000, "size": 2 * rt.RANGE}]
+    info["host"]["idMappings"] = {"uidmap": held, "gidmap": held}
+    return Recorder(tmp_path, {"info": (0, json.dumps(info), "")})
+
+
+def test_the_shared_spaces_keeper_is_a_container_that_reaches_nothing_else(tmp_path):
+    """Its root is an id of slot 0 that is not rcman's own, every person's ids are themselves,
+    and it can write to the space and its own small runtime folder only."""
+    recorder = shared_recorder(tmp_path)
+    runtime = podman_runtime(tmp_path, recorder, slices=False)
+    runtime.start_shared()
+    (run,) = runs(recorder)
+    size = rt.RANGE
+    for option in (
+        "--detach",
+        "--name=rcman-shared",
+        "--init",
+        "--network=none",
+        "--read-only",
+        "--read-only-tmpfs=false",
+        "--security-opt=no-new-privileges",
+        "--pids-limit=-1",
+        f"--tmpfs={rt.RUN_MOUNT}:mode=0700,size={rt.SHARED_RUN_BYTES}",
+    ):
+        assert option in run, option
+    assert [a for a in run if a.startswith("--cap")] == [
+        "--cap-drop=all", "--cap-add=dac_override", "--cap-add=fowner", "--cap-add=chown",
+    ]  # fmt: skip
+    assert [a for a in run if "idmap=" in a] == [
+        f"--uidmap=0:1:{size - 1}", f"--uidmap={size}:{size}:{size}",
+        f"--gidmap=0:1:{size - 1}", f"--gidmap={size}:{size}:{size}",
+    ]  # fmt: skip
+    assert [a for a in run if a.startswith("--label")] == ["--label=rcman.shared=1"]
+    assert [a for a in run if a.startswith("--volume")] == [
+        "--volume=rcman-shared:/shared:nosuid,nodev",
+        f"--volume={runtime.config.tools_dir}:{rt.TOOLS_MOUNT}:ro",
+        f"--volume={rt.HELPERS_DIR}:{rt.SHARED_HELPERS_MOUNT}/helpers:ro",
+    ]
+    assert run[-5:] == [
+        "localhost/rcman-workspace:test", "python3", "-m", "helpers.shared_space", "/shared",
+    ]  # fmt: skip
+
+
 def test_a_terminal_is_an_interactive_remote_exec_on_a_tty_of_its_own_session(tmp_path):
     """The Terminal tab's shell, as rcman starts it in Podman: ``setsid --ctty`` makes the pty
     the podman client's controlling terminal, so that ^C and a resize reach the shell; the exec
@@ -845,7 +904,9 @@ def failing_podman(tmp_path, step: str, said: str):
     """A podman whose root exec of ``step`` (sh, chown or chmod) fails, saying ``said``."""
     return fake_podman(
         tmp_path,
-        "if args[0] == 'volume' and args[1] == 'inspect':\n"
+        f"if args[0] == 'volume' and args[-1] == {rt.SHARED_NAME!r}:\n"
+        f"    print({json.dumps(SHARED_VOLUME)!r})\n"
+        "elif args[0] == 'volume' and args[1] == 'inspect':\n"
         "    print('/vol' if '{{.Mountpoint}}' in args else '{\"rcman.person\": \"2\"}')\n"
         "elif args[0] == 'volume' and args[1] == 'exists':\n"
         "    sys.exit(1)\n"

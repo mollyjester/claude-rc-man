@@ -1,7 +1,7 @@
-"""A workspace's files, as the Files tab reaches them: fixed scripts the workspace's shell runs
-with ``-c``, through its channel (a path's kind, a listing, an upload's early checks), as an exec
-of its own (a folder's scan), or as a stream (runtime.py ``Runtime.stream``: a download, an
-upload).
+"""A workspace's files, and the shared space's, as the Files tab reaches them: fixed scripts the
+shell there runs with ``-c``, as a short question (a path's kind, a listing, an upload's early
+checks: transfers.py ``Place.ask``), as an exec of its own (a folder's scan), or as a stream
+(runtime.py ``Runtime.stream``: a download, an upload, a delete).
 
 **One resolver.** Every script begins with ``RESOLVE``, in the same process as what it reads or
 writes. Its arguments are the volume (``Layout.volume``), the names at its top that are hidden
@@ -17,9 +17,9 @@ followed, each name of a hard link with its bytes, and every name taken as it is
 handed to bsdtar after ``./``, so that none is read as an option or as an archive to take in
 (``@``), and ``./`` is taken off the names it stores (``-s``), but not off a link's target (its
 ``S``). Below the top a folder is zipped under the name it resolved to; the top by naming each
-of its entries but the hidden ones. Before a folder downloads, ``SCAN`` looks through it with
-stats only, reading no file's bytes: the first path the workspace cannot read, and, with a
-limit, the folder's size.
+of its entries but the hidden ones; entries chosen of a folder by naming each. Before any of
+these downloads, ``SCAN`` looks through it with stats only, reading no file's bytes: the first
+path the workspace cannot read, and, with a limit, its size.
 
 **A file** comes in through a stream of ``UPLOAD``: written to a temporary file of its own beside
 where it goes (``TEMPORARY_PREFIX``), then linked to its name, which fails where the name is
@@ -28,16 +28,22 @@ which never writes through a link. A stream ended before that has its temporary 
 its end (``Stream.end``). A name hidden at the top, and the name of a folder or a link, are
 refused.
 
+**Entries are deleted** by ``DELETE``, with what is in them, a link and never its target: every
+name is checked first, and nothing goes until a line on its standard input lets it.
+
 Python standard library and the backend's runtime only.
 """
 
 from __future__ import annotations
 
+import itertools
 import secrets
 import shlex
 import stat
+from collections.abc import Sequence
 from dataclasses import dataclass
 
+from helpers import rules
 from rcman.runtime import Layout
 
 # What an upload's temporary file is called, in the folder the file goes to, before its token.
@@ -52,9 +58,10 @@ NOT_A_FOLDER = 12
 EXISTS = 13  # a file of the upload's name is there, and no overwrite was asked for
 TAKEN = 14  # a folder, a link or something else than a file has the upload's name
 NOT_A_FILE = 15  # neither a regular file nor a folder
+KEPT = 16  # a name at the volume's top that is never deleted
 
 # The resolver, the head of every script: $1 the volume, $2 the hidden names as one word, each
-# after a slash and the last one before one too (``hidden_word``), $3 the path; the rest are
+# after a slash and the last one before one too (``names_word``), $3 the path; the rest are
 # the script's own. It leaves the path resolved in $p.
 RESOLVE = """volume=$1 hidden=$2 path=$3;
 shift 3;
@@ -129,14 +136,50 @@ _TOP_ENTRIES = """  cd "$volume" || exit 1;
   done;
 """
 
+# Every name in "$@", an entry chosen of the folder the path resolved to, checked: one part of a
+# path, and at the top neither hidden nor one of $kept.
+_CHECKED = """for name in "$@"; do
+  case $name in ""|*/*|.|..) exit 10 ;; esac;
+  if [ "$p" = "$volume" ]; then
+    case $hidden in */"$name"/*) exit 10 ;; esac;
+    case $kept in */"$name"/*) exit 16 ;; esac;
+  fi;
+done;
+"""
+
+# The entries chosen to download, checked, each put in "$@" after $prefix. One that is not there,
+# or is neither a file, a folder nor a link, is printed and ends it.
+_CHOSEN = (
+    "kept=;\n"
+    + _CHECKED
+    + """for name in "$@"; do
+  shift;
+  if [ -L "$p/$name" ] || [ -f "$p/$name" ] || [ -d "$p/$name" ]; then
+    set -- "$@" "$prefix$name";
+  else
+    printf %s "$name";
+    if [ -e "$p/$name" ]; then exit 15; fi;
+    exit 11;
+  fi;
+done;
+"""
+)
+
 # What every zip is written with.
 _BSDTAR = "@BSDTAR@ -c -f - --format zip --options zip:compression=deflate -s '|^\\./||S'"
 
 # A folder's zip on standard output: below the top under its own name, so that it unzips to one
-# folder of that name; the top as its entries.
+# folder of that name; the top as its entries; and with names, $1 and on, those entries of it, a
+# link among them stored as a link.
 ZIP = (
     RESOLVE
-    + '[ -d "$p" ] || exit 12;\nif [ "$p" = "$volume" ]; then\n'
+    + '[ -d "$p" ] || exit 12;\nif [ $# != 0 ]; then\nprefix=./;\n'
+    + _CHOSEN
+    + f"""  cd "$p" || exit 11;
+  exec {_BSDTAR} -- "$@";
+fi;
+if [ "$p" = "$volume" ]; then
+"""
     + _TOP_ENTRIES
     + f"""  exec {_BSDTAR} -- "$@";
 fi;
@@ -149,14 +192,19 @@ exec {_BSDTAR} -C "${{parent:-/}}" -- "./${{p##*/}}";
 CAT = RESOLVE + '[ -f "$p" ] || exit 15;\nexec @CAT@ "$p";\n'
 
 # A folder looked through before it downloads, from the volume: $1 the limit in bytes, 0 for
-# none, $2 the seconds each of find and du may take, after which it is killed (TIMED_OUT). On
-# standard output, each path the workspace cannot read, as ./path from the volume, followed by
-# a NUL (find's batches each stop at their first); then, with a limit, how many entries were
-# measured and du's line for each. The names reach the test as arguments, never as lines, and
-# every test is a stat.
+# none, $2 the seconds each of find and du may take, after which it is killed (TIMED_OUT), and the
+# rest the names chosen of it, where not all of it downloads. On standard output, each path the
+# workspace cannot read, as ./path from the volume, followed by a NUL (find's batches each stop at
+# their first); then, with a limit, how many entries were measured and du's line for each, which
+# counts a hard link at each of its names (``-l``), as the zip holds it. The names reach the test
+# as arguments, never as lines, and every test is a stat. A name refused is all it prints.
 SCAN = (
     RESOLVE
-    + 'limit=$1 seconds=$2;\n[ -d "$p" ] || exit 12;\nif [ "$p" = "$volume" ]; then\n'
+    + 'limit=$1 seconds=$2;\nshift 2;\n[ -d "$p" ] || exit 12;\n'
+    + "if [ $# != 0 ]; then\nprefix=./;\n"
+    + 'if [ "$p" != "$volume" ]; then prefix=./${p#"$volume"/}/; fi;\n'
+    + _CHOSEN
+    + '  cd "$volume" || exit 1;\nelif [ "$p" = "$volume" ]; then\n'
     + _TOP_ENTRIES
     + """else
   cd "$volume" || exit 1;
@@ -170,7 +218,7 @@ done';
 @TIMEOUT@ -s KILL "$seconds" @FIND@ "$@" ! -type l -exec @SH@ -c "$check" sh {} + 2>/dev/null;
 case $? in 0|1) ;; 124|137) exit 124 ;; *) exit 1 ;; esac;
 [ "$limit" = 0 ] && exit 0;
-sizes=$(@TIMEOUT@ -s KILL "$seconds" @DU@ -sb "$@" 2>/dev/null);
+sizes=$(@TIMEOUT@ -s KILL "$seconds" @DU@ -sbl "$@" 2>/dev/null);
 case $? in 124|137) exit 124 ;; esac;
 printf '%s\\n%s\\n' "$#" "$sizes";
 """
@@ -196,6 +244,30 @@ if ! @LN@ -n "$p/$temporary" "$target" 2>/dev/null; then
   exit 1;
 fi;
 exec @RM@ -f "$p/$temporary";
+"""
+)
+
+# Entries of the folder the path resolved to, deleted with what is in them: $1 the names kept at
+# the top, as the hidden ones are given, the rest the entries' names. Every name is checked before
+# anything goes. Then a line, ready, on standard output, and nothing goes until a line comes on
+# standard input: where the input ends first, nothing is deleted. Then a line for each name in
+# turn: absent where nothing of the name is there, else the exit code of its rm, which takes a link
+# and never its target.
+DELETE = (
+    RESOLVE
+    + """kept=$1;
+shift;
+[ -d "$p" ] || exit 12;
+cd "$p" || exit 11;
+"""
+    + _CHECKED
+    + """echo ready;
+read -r go || exit 1;
+for name in "$@"; do
+  code=absent;
+  if [ -e "./$name" ] || [ -L "./$name" ]; then @RM@ -rf "./$name" < /dev/null; code=$?; fi;
+  echo "$code";
+done;
 """
 )
 
@@ -226,14 +298,14 @@ def _script(layout: Layout, text: str) -> str:
     return text.replace("@SH@", shlex.quote(layout.shell))
 
 
-def hidden_word(layout: Layout) -> str:
-    """The layout's hidden names as the resolver takes them: ``/claude/home/``."""
-    return "/" + "".join(f"{name}/" for name in layout.hidden)
+def names_word(names: tuple[str, ...]) -> str:
+    """Names at the volume's top as the scripts take them: ``/claude/home/``."""
+    return "/" + "".join(f"{name}/" for name in names)
 
 
 def _argv(layout: Layout, script: str, path: str, *rest: str) -> list[str]:
     head = [layout.shell, "-c", _script(layout, script), "rcman-files"]
-    return [*head, layout.volume, hidden_word(layout), path, *rest]
+    return [*head, layout.volume, names_word(layout.hidden), path, *rest]
 
 
 def kind_argv(layout: Layout, path: str) -> list[str]:
@@ -245,9 +317,10 @@ def list_argv(layout: Layout, path: str) -> list[str]:
     return _argv(layout, LIST, path, str(LISTING_CAP))
 
 
-def zip_argv(layout: Layout, path: str) -> list[str]:
-    """What writes the zip of the folder ``path`` on standard output."""
-    return _argv(layout, ZIP, path)
+def zip_argv(layout: Layout, path: str, names: Sequence[str] = ()) -> list[str]:
+    """What writes the zip of the folder ``path``, or of its entries ``names`` where there are
+    any, on standard output."""
+    return _argv(layout, ZIP, path, *names)
 
 
 def cat_argv(layout: Layout, path: str) -> list[str]:
@@ -255,10 +328,12 @@ def cat_argv(layout: Layout, path: str) -> list[str]:
     return _argv(layout, CAT, path)
 
 
-def scan_argv(layout: Layout, path: str, limit_bytes: int, seconds: int) -> list[str]:
-    """What looks through the folder ``path`` (``SCAN``), each of its programs for at most
-    ``seconds``; a limit of 0 measures nothing."""
-    return _argv(layout, SCAN, path, str(limit_bytes), str(seconds))
+def scan_argv(
+    layout: Layout, path: str, limit_bytes: int, seconds: int, names: Sequence[str] = ()
+) -> list[str]:
+    """What looks through the folder ``path``, or its entries ``names`` where there are any
+    (``SCAN``), each of its programs for at most ``seconds``; a limit of 0 measures nothing."""
+    return _argv(layout, SCAN, path, str(limit_bytes), str(seconds), *names)
 
 
 def upload_argv(
@@ -268,6 +343,42 @@ def upload_argv(
     the temporary file ``temporary`` there; with ``only_check``, what only says whether it may."""
     flags = (str(int(overwrite)), str(int(only_check)))
     return _argv(layout, UPLOAD, path, name, temporary, *flags)
+
+
+def delete_argv(layout: Layout, path: str, names: Sequence[str]) -> list[str]:
+    """What deletes the entries ``names`` of the folder ``path``, once a line on its standard
+    input lets it (``DELETE``)."""
+    return _argv(layout, DELETE, path, names_word(layout.kept), *names)
+
+
+# The line DELETE prints once it has checked every name, and the one that then lets it delete.
+DELETE_READY = b"ready\n"
+DELETE_GO = b"go\n"
+
+
+@dataclass
+class Deleted:
+    """What became of each name a delete was asked for."""
+
+    deleted: list[str]
+    absent: list[str]  # nothing of the name was there
+    failed: list[str]  # something of it may still be there
+    unfinished: list[str]  # not reached, or under way, when the delete ended
+
+
+def parse_deleted(out: bytes, names: Sequence[str]) -> Deleted:
+    """What ``DELETE`` printed after its ready line: a line for each name in turn, fewer where it
+    was ended first."""
+    said = Deleted([], [], [], [])
+    lines = out.split(b"\n")[:-1]  # the last is not whole, or empty
+    for name, line in itertools.zip_longest(names, lines[: len(names)]):
+        if line is None:
+            said.unfinished.append(name)
+        elif line == b"absent":
+            said.absent.append(name)
+        else:
+            (said.deleted if line == b"0" else said.failed).append(name)
+    return said
 
 
 def temporary_name() -> str:
@@ -282,14 +393,18 @@ class Kind:
     path: str  # where the path resolved to
     size: int | None  # a file's
 
-    @property
-    def download_name(self) -> str:
+    def download_name(self, layout: Layout) -> str:
         """What a download of it is saved as: a file by its name, a folder as a zip of its
-        name, and the top as rcman.zip."""
+        name, and the top as the layout's own (``Layout.top_zip``)."""
         if self.path == self.volume:
-            return "rcman.zip"
+            return layout.top_zip
         name = self.path.rpartition("/")[2]
         return f"{name}.zip" if self.kind == "folder" else name
+
+    def selection_name(self, layout: Layout) -> str:
+        """What a zip of entries chosen of this folder is saved as, told apart from the whole
+        folder's."""
+        return f"{self.download_name(layout).removesuffix('.zip')}-selection.zip"
 
 
 def parse_kind(out: bytes) -> Kind:
@@ -310,10 +425,30 @@ class Entry:
     size: int | None  # a file's; none for the rest
     changed: int  # seconds since the epoch, by the workspace's clock
     target: str | None  # a link's: folder, file or other; none where it cannot be reached
+    # Whether the name can be sent back as it is: UTF-8, and one a request may hold.
+    passable: bool = True
+    deletable: bool = False  # and not a name kept at the top
 
     @property
     def is_folder(self) -> bool:
         return self.kind == "folder" or (self.kind == "link" and self.target == "folder")
+
+    @property
+    def downloadable(self) -> bool:
+        """Whether it downloads by itself: a file, a folder, or a link to either that can be
+        reached."""
+        return self.passable and (self.target if self.kind == "link" else self.kind) in (
+            "file",
+            "folder",
+        )
+
+
+def _passable(raw: bytes) -> bool:
+    try:
+        name = raw.decode()
+    except UnicodeDecodeError:
+        return False
+    return rules.FILE_NAME.fullmatch(name) is not None and len(name) <= rules.MAX_FILE_NAME_LENGTH
 
 
 def _kind(mode: int) -> str:
@@ -334,13 +469,15 @@ class Listing:
     more: int  # how many more there were
 
 
-def parse_listing(out: bytes) -> Listing:
+def parse_listing(out: bytes, layout: Layout) -> Listing:
     """What ``LIST`` printed."""
     now, top, *records, more = out.split(b"\0")
     entries = []
     for name, fields in zip(records[::2], records[1::2], strict=True):
         mode, size, changed, target = fields.split(b" ")
         kind = _kind(int(mode, 16))
+        passable = _passable(name)
+        kept = top == b"1" and text(name) in layout.kept
         entries.append(
             Entry(
                 name=text(name),
@@ -348,6 +485,8 @@ def parse_listing(out: bytes) -> Listing:
                 size=int(size) if kind == "file" else None,
                 changed=int(changed),
                 target=None if target in (b"-", b"out") else target.decode(),
+                passable=passable,
+                deletable=passable and not kept,
             )
         )
     entries.sort(key=lambda e: (not e.is_folder, e.name))

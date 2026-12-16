@@ -1483,6 +1483,35 @@ nav.crumbs a[aria-current="location"] {
   gap: var(--space-1);
   margin-left: auto;
 }
+/* what deletes stands apart from the rest: a stroke before it, and red with no outline, as an
+   icon among icons */
+.file-sep {
+  height: 1.25rem;
+  margin: 0 var(--space-1);
+  border-left: 1px solid var(--border-control);
+}
+button.secondary-danger.file-delete {
+  border-color: transparent;
+}
+/* over the entries, as high as one: Select all, and how many are selected */
+.entries-all {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  min-height: calc(var(--control) + 2 * var(--space-1) + 1px);
+  padding: var(--space-1) var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+/* an entry's checkbox, in a label as high as its row; the room of one where there is none */
+.entry-check,
+.no-entry-check {
+  flex: none;
+  justify-content: center;
+  align-self: stretch;
+  width: 1rem;
+}
 .file-browser-body {
   position: relative;
 }
@@ -2634,6 +2663,13 @@ fieldset.span-picker {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
+/* one that cannot be changed now, as whose files are shown while an upload is under way */
+fieldset.span-picker:disabled {
+  opacity: 0.5;
+}
+fieldset.span-picker:disabled > .span-choice {
+  cursor: default;
+}
 /* The two charts side by side, each a figure: its name and latest figure over the plot, the
    y axis's labels at its left and the times under it, text placed by percent; the SVG stretched
    to the plot, its strokes keeping their width. The average a line in the meter's colour over a
@@ -3032,12 +3068,12 @@ td.result-failed {
     border-color: var(--accent-hover);
     color: var(--accent-fg);
   }
-  button.subtle:not(:disabled):hover,
+  button.subtle:not(:disabled):not([aria-disabled="true"]):hover,
   a.button.subtle:hover,
   button.secondary:not(:disabled):hover {
     background: var(--subtle-hover);
   }
-  button.secondary-danger:not(:disabled):hover,
+  button.secondary-danger:not(:disabled):not([aria-disabled="true"]):hover,
   a.button.secondary-danger:hover {
     background: var(--problem-soft);
   }
@@ -3152,6 +3188,13 @@ td.result-failed {
   }
   .span-choice:nth-of-type(n + 4) {
     border-top: 1px solid var(--border-control);
+  }
+  /* Files: its two spaces across the card, and the crumbs beside the head's buttons */
+  fieldset.span-picker.file-space {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .crumbs {
+    flex-basis: 6rem;
   }
   .monitor-charts {
     grid-template-columns: minmax(0, 1fr);
@@ -3596,6 +3639,7 @@ td.result-failed {
   a.port-link,
   .files a.file-name,
   .file-browser .entry,
+  .entries-all,
   .docs-toc nav a,
   .span-choice {
     min-height: var(--touch);
@@ -3605,6 +3649,11 @@ td.result-failed {
   .docs-toc nav a {
     display: flex;
     justify-content: flex-start;
+  }
+  /* an entry's checkbox takes the room beside it, from the card's edge to the icon */
+  .entry-check {
+    margin: 0 calc(-1 * var(--space-3)) 0 calc(-1 * var(--space-4));
+    padding: 0 var(--space-3) 0 var(--space-4);
   }
   /* a folder's crumb is as high as a finger, and only as wide as its name */
   nav.crumbs a {

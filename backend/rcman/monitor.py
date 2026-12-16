@@ -13,9 +13,9 @@ kept in the table ``monitor_settings``, the defaults ``DEFAULTS`` where no row i
   ``podman system df --format json``'s summary and for the size of the Claude Code store; it runs
   only when people, containers or storage are on. A workspace's disk is its volume, the anonymous
   volume at its /tmp and its container's own layer; a person's is the sum over their workspaces.
-  rcman's own storage is its images, the workspaces' volumes, the other volumes and the Claude
-  Code versions (``storage_figures``). A read that fails is tried once more; one that fails again
-  keeps the figures of the last that did not, with their time.
+  rcman's own storage is its images, the workspaces' volumes, the shared space, the other volumes
+  and the Claude Code versions (``storage_figures``). A read that fails is tried once more; one
+  that fails again keeps the figures of the last that did not, with their time.
 
 Each figure that is not known is None, never 0. CPU is a percent of one core, the average since
 the round before.
@@ -513,8 +513,8 @@ def storage_figures(
     inspected: dict[str, Inspected],
 ) -> dict:
     """rcman's own use of the disk, by part: its images, the volumes of the workspaces (each
-    one's own and the one at its /tmp), every other volume, and the Claude Code versions, and
-    their total; in bytes."""
+    one's own and the one at its /tmp), the shared space's volume, every other volume, and the
+    Claude Code versions, and their total; in bytes."""
     ours: set[str] = set()
     for workspace in workspaces:
         name = rt.container_name(workspace)
@@ -528,13 +528,15 @@ def storage_figures(
         ):
             ours.add(found.tmp_volume)
     volumes = sum(disk.volumes[name] for name in ours)
-    others = sum(size for name, size in disk.volumes.items() if name not in ours)
+    shared = disk.volumes.get(rt.SHARED_NAME, 0)
+    others = sum(disk.volumes.values()) - volumes - shared
     return {
         "images_bytes": images,
         "workspace_volumes_bytes": volumes,
+        "shared_bytes": shared,
         "other_volumes_bytes": others,
         "claude_versions_bytes": versions,
-        "total_bytes": images + volumes + others + versions,
+        "total_bytes": images + volumes + shared + others + versions,
     }
 
 
@@ -1283,6 +1285,7 @@ _NO_STORAGE = dict.fromkeys(
     (
         "images_bytes",
         "workspace_volumes_bytes",
+        "shared_bytes",
         "other_volumes_bytes",
         "claude_versions_bytes",
         "total_bytes",

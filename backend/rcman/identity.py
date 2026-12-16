@@ -43,6 +43,11 @@ NAVIGATIONS = {
         "unless the browser says it comes from rcman's own pages (Sec-Fetch-Site: same-origin), "
         "and only for the person's own workspace"
     ),
+    ("GET", "/api/shared/files/download"): (
+        "a navigation that saves a file or folder of the shared space, which sends no Origin: "
+        "refused unless the browser says it comes from rcman's own pages "
+        "(Sec-Fetch-Site: same-origin)"
+    ),
 }
 
 

@@ -85,7 +85,6 @@ MESSAGES = {
         "Rebuilding stops the workspace's server and terminal and makes its container again. "
         "Confirm that this is what you want."
     ),
-    "rebuild_empty": "An empty workspace has no repository, so it has nothing to be rebuilt from.",
     "rebuild_no_container": (
         "The workspace's container is not there just now, so it cannot be rebuilt. rcman makes "
         "it again when it next starts."
@@ -94,24 +93,41 @@ MESSAGES = {
         "rcman is still bringing the workspaces back after it started. Try again in a moment."
     ),
     "workspace_stopped": "The workspace is stopped. Start it first.",
-    # a workspace's files (routers/files.py, transfers.py)
-    "transfers_busy": "Too many downloads and uploads are under way. Try again when one ends.",
-    "transfer_failed": "The workspace could not pass the file.",
+    # a workspace's files and the shared space's (routers/files.py, routers/shared.py,
+    # transfers.py, shared.py)
+    "transfers_busy": (
+        "Too many downloads, uploads and deletes are under way. Try again when one ends."
+    ),
+    "transfer_failed": "The file could not be passed on.",
     "transfer_idle": "Nothing was sent for too long, so the transfer was ended.",
     "file_path_refused": "That path is outside the files that can be reached.",
     "file_not_found": "There is nothing at that path.",
     "not_a_folder": "That is not a folder.",
     "not_a_file": "That is neither a file nor a folder, so it cannot be downloaded.",
-    "folder_too_big": "The folder is larger than a folder download may be.",
+    "folder_too_big": "The folder is larger than a zip download may be.",
     "folder_unreadable": "Something in the folder cannot be read, so it cannot be zipped.",
     "folder_scan_timeout": (
-        "The folder took too long to look through. Download the folders inside it instead."
+        "That took too long to look through. Download less of it at once, such as the folders "
+        "inside it."
     ),
+    "selection_too_big": "What you chose is larger than a zip download may be.",
+    "selection_gone": "What you chose is no longer held. Choose it again, then download it.",
+    "download_unclear": "A download is of one path or of one selection.",
+    "file_kept": (
+        "The work folder at the top stays, as Claude works in it. What is in it can be deleted."
+    ),
+    "delete_failed": "It could not be removed whole, so some of it may be gone.",
+    "delete_unfinished": (
+        "The delete ended before it was done, and some of it may be gone. Delete it again."
+    ),
+    "shared_starting": "The shared space is being started. Try again in a moment.",
+    "files_busy": "Too much is being read in the shared space just now. Try again in a moment.",
+    "files_timeout": "The shared space took too long to answer about that folder.",
     "file_exists": "A file of that name is already there.",
     "file_name_taken_by_folder": (
         "A folder or link of that name is already there, and is not replaced."
     ),
-    "files_unreachable": "The workspace did not answer about its files. Try again in a moment.",
+    "files_unreachable": "The files could not be reached just now. Try again in a moment.",
     "workspace_not_stopped": "The workspace is not stopped, so there is nothing to start.",
     "workspace_stopping": "The workspace is being stopped. Try again once it is stopped.",
     "workspace_starting": "The workspace is being started. Try again once it has started.",
@@ -675,7 +691,6 @@ STATUS = {
     "workspace_failed": 502,
     "workspace_rebuilding": 409,
     "rebuild_confirm_required": 422,
-    "rebuild_empty": 409,
     "rebuild_no_container": 409,
     "rcman_starting": 409,
     "workspace_stopped": 409,
@@ -689,6 +704,15 @@ STATUS = {
     "folder_too_big": 413,
     "folder_unreadable": 409,
     "folder_scan_timeout": 504,
+    "selection_too_big": 413,
+    "selection_gone": 404,
+    "download_unclear": 400,
+    "file_kept": 409,
+    "delete_failed": 502,
+    "delete_unfinished": 504,
+    "shared_starting": 503,
+    "files_busy": 429,
+    "files_timeout": 504,
     "file_exists": 409,
     "file_name_taken_by_folder": 409,
     "files_unreachable": 502,

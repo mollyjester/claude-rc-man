@@ -260,10 +260,39 @@ const SRC = {
       target: null,
     },
     { name: "secrets", kind: "link", size: null, changed: FILES_NOW - 600, target: null },
-  ].map((e) => ({ target: null, ...e })),
+  ].map((e) => ({ target: null, deletable: true, downloadable: e.name !== "secrets", ...e })),
   more: 0,
   now: FILES_NOW,
 };
+// Where the shared space's files are asked for, and its top.
+const SHARED_FILES = "/api/shared/files";
+const SHARED_TOP = {
+  path: "",
+  entries: [
+    { name: "brand-assets", kind: "folder", size: null, changed: FILES_NOW - 86400 * 5 },
+    { name: "old-builds", kind: "folder", size: null, changed: FILES_NOW - 86400 * 41 },
+    { name: "api-export.json", kind: "file", size: 2_100_000, changed: FILES_NOW - 3600 },
+    { name: "meeting-notes.txt", kind: "file", size: 8300, changed: FILES_NOW - 86400 },
+    { name: "widget.bundle", kind: "file", size: 14_000_000, changed: FILES_NOW - 1200 },
+  ].map((e) => ({ target: null, deletable: true, downloadable: true, ...e })),
+  more: 0,
+  now: FILES_NOW,
+  reserved: [],
+};
+
+// The Files tab on the shared space's top, once its rows are drawn, with `picked` selected.
+const sharedTab =
+  (picked: string[] = []): Opens =>
+  async (page, _path, id) => {
+    await page.route(
+      (url) => url.pathname === SHARED_FILES,
+      (route) => route.fulfill({ json: SHARED_TOP }),
+    );
+    await page.goto(`/?workspace=${id}&tab=files&space=shared`);
+    await page.getByText("widget.bundle", { exact: true }).waitFor();
+    for (const name of picked) await page.getByRole("checkbox", { name }).check();
+  };
+const PICKED = ["old-builds", "api-export.json", "meeting-notes.txt"];
 
 // The screenshot workspace's Files tab at `path`, `listed` its folder's answer, `routes` the
 // other answers planted, drawn once its rows (or what stands in their place) are.
@@ -497,6 +526,63 @@ const STATES: Record<string, State> = {
       await filesTab("work", SRC, m.filesPower.workspace_stopped)(page, path, id);
     },
   },
+  // the shared space with entries selected, and while the workspace is stopped
+  "files-shared": { pages: ["/"], opens: sharedTab(PICKED) },
+  "files-shared-stopped": {
+    pages: ["/"],
+    opens: async (page, path, id) => {
+      await page.route("**/api/workspaces", (route) => listing(route, id, STOPPED));
+      await sharedTab()(page, path, id);
+    },
+  },
+  // the question before they are deleted
+  "files-delete": {
+    pages: ["/"],
+    window: true,
+    opens: async (page, path, id) => {
+      await sharedTab(PICKED)(page, path, id);
+      await page.getByRole("button", { name: m.filesDeleteCount(PICKED.length) }).click();
+      await page.getByRole("dialog").waitFor();
+    },
+  },
+  // two of them deleted, and one not
+  "files-deleted": {
+    pages: ["/"],
+    opens: async (page, path, id) => {
+      await sharedTab(PICKED)(page, path, id);
+      const [failed, ...deleted] = PICKED;
+      await page.route(
+        (url) => url.pathname === `${SHARED_FILES}/delete`,
+        (route) =>
+          route.fulfill({
+            json: {
+              deleted,
+              absent: [],
+              failed: [
+                {
+                  name: failed,
+                  code: "delete_failed",
+                  title: "It could not be removed whole, so some of it may be gone.",
+                },
+              ],
+            },
+          }),
+      );
+      await page.route(
+        (url) => url.pathname === SHARED_FILES,
+        (route) =>
+          route.fulfill({
+            json: {
+              ...SHARED_TOP,
+              entries: SHARED_TOP.entries.filter((e) => !deleted.includes(e.name)),
+            },
+          }),
+      );
+      await page.getByRole("button", { name: m.filesDeleteCount(PICKED.length) }).click();
+      await page.getByRole("dialog").getByRole("button", { name: m.filesDelete }).click();
+      await page.getByRole("alert").waitFor();
+    },
+  },
   // a folder over the limit, refused under its row
   "files-refused": {
     pages: ["/"],
@@ -509,7 +595,7 @@ const STATES: Record<string, State> = {
               status: 413,
               json: {
                 type: "urn:rcman:problem:folder_too_big",
-                title: "The folder is larger than a folder download may be.",
+                title: "The folder is larger than a zip download may be.",
                 status: 413,
                 code: "folder_too_big",
                 size: 1_234_000_000,
@@ -561,7 +647,7 @@ const STATES: Record<string, State> = {
               status: 502,
               json: {
                 type: "urn:rcman:problem:transfer_failed",
-                title: "The workspace could not pass the file.",
+                title: "The file could not be passed on.",
                 status: 502,
                 code: "transfer_failed",
               },

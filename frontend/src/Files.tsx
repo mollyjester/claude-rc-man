@@ -2,6 +2,7 @@ import {
   type DragEvent,
   type FormEvent,
   type ReactNode,
+  type RefObject,
   useCallback,
   useEffect,
   useRef,
@@ -9,24 +10,34 @@ import {
 } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import { ApiError, api, downloadUrl } from "./api";
+import { ApiError, api, downloadUrl, filesOf, SHARED_FILES } from "./api";
 import { browser } from "./browser";
 import { Dialog } from "./Dialog";
 import { formatAge, formatBytes, formatCount, utcMoment } from "./format";
-import { DownloadIcon, FileIcon, FolderIcon, LinkIcon, RefreshIcon, UploadIcon } from "./Icons";
+import {
+  DownloadIcon,
+  FileIcon,
+  FolderIcon,
+  LinkIcon,
+  RefreshIcon,
+  TrashIcon,
+  UploadIcon,
+} from "./Icons";
 import { MessageBar } from "./MessageBar";
 import { m } from "./messages";
 import { asApiError, ProblemView } from "./ProblemView";
 
 // A folder's entry, as GET /api/workspaces/{id}/files gives it (backend/rcman/routers/files.py):
-// its size a file's only, when it last changed by the workspace's clock, and where a link points
-// (null where that cannot be reached from here).
+// its size a file's only, when it last changed by the workspace's clock, where a link points
+// (null where that cannot be reached from here), and what may be done with it.
 type Entry = {
   name: string;
   kind: "folder" | "file" | "link" | "other";
   size: number | null;
   changed: number;
   target: "folder" | "file" | "other" | null;
+  deletable: boolean;
+  downloadable: boolean;
 };
 type Listing = {
   path: string;
@@ -35,32 +46,43 @@ type Listing = {
   now: number;
   reserved?: string[];
 };
-// A refusal of a row's download, shown under it.
+// What became of each entry of a delete.
+type Deleted = {
+  deleted: string[];
+  absent: string[];
+  failed: { name: string; code: string; title: string }[];
+};
+// Whose files are shown: where they are asked for, and what their top is called.
+type Place = { base: string; top: string; shared: boolean };
+// A refusal about one name: of a row's download, shown under it, or said under the card's head.
 type Refused = { name: string; error: ApiError };
 // The question before an upload: the files to send, and the names among them already there.
 type Asking = { files: File[]; existing: string[]; folder: string };
+// The question before a delete: the entries that go, of the folder.
+type Deleting = { entries: Entry[]; folder: string };
 
 const ICONS = { folder: FolderIcon, file: FileIcon, link: LinkIcon, other: FileIcon };
-// What the server answers an upload over a file's name sent without overwrite.
+// What the server answers an upload over a file's name sent without overwrite, and a download of
+// what is gone.
 const FILE_EXISTS = "file_exists";
+const FILE_NOT_FOUND = "file_not_found";
+// The address's word for the space everyone shares (`?space=`); the workspace's own has none.
+const SHARED = "shared";
 // A megabyte as the server counts the limit: a million bytes.
 const MB = 1_000_000;
 
 const join = (folder: string, name: string) => (folder === "" ? name : `${folder}/${name}`);
 const opensAsFolder = (e: Entry) =>
   e.kind === "folder" || (e.kind === "link" && e.target === "folder");
-const downloadable = (e: Entry) =>
-  opensAsFolder(e) || e.kind === "file" || (e.kind === "link" && e.target === "file");
+const selectable = (e: Entry) => e.deletable || e.downloadable;
+const namesOf = (entries: Entry[]) => entries.map((e) => e.name);
+// The error with what it is about before its own words.
+const led = (lead: string, error: ApiError) =>
+  new ApiError(error.status, error.code, `${lead} ${error.title}`, error.errors, error.extra);
 
-// The Files tab of a ready workspace: one card of the folder the address names (`?path=`, the
-// top where it names none), its crumbs leading back up, Upload and Refresh at their side, and its
-// entries, folders first as the server lists them, each with its size, the time since it changed
-// and Download; the row the address marks (`&file=`) is marked, and focus starts on it. A
-// download is looked at first, and a refusal is shown under its row; Upload, or files dropped on
-// the card, sends files into the folder shown one by one, after one question for the names
-// already there. While the workspace is not up (`power`, the code the listing gives for its
-// server) it says so, and asks for nothing. While it is `shown`, a file dropped anywhere on the
-// page is not opened by the browser.
+// The Files tab of a workspace: its own files, or the space everyone shares, as the address says
+// (`?space=shared`), each a FileBrowser of its own, so that nothing said of one is shown in the
+// other. The shared space is there whatever the workspace's state (`power`).
 export function Files({
   workspace,
   shown,
@@ -70,24 +92,90 @@ export function Files({
   shown: boolean;
   power: string | null;
 }) {
+  const [params, setParams] = useSearchParams();
+  const shared = params.get("space") === SHARED;
+  const place: Place = shared
+    ? { base: SHARED_FILES, top: m.filesShared, shared }
+    : { base: filesOf(workspace), top: m.filesTop, shared };
+  // Set as the other space is chosen, whose own switch then takes the focus this one had.
+  const switched = useRef(false);
+
+  function choose(toShared: boolean) {
+    switched.current = true;
+    setParams(
+      (params) => {
+        if (toShared) params.set("space", SHARED);
+        else params.delete("space");
+        params.delete("path");
+        params.delete("file");
+        return params;
+      },
+      { replace: true },
+    );
+  }
+
+  return (
+    <FileBrowser
+      key={place.base}
+      place={place}
+      shown={shown}
+      power={shared ? null : power}
+      switched={switched}
+      onSpace={choose}
+    />
+  );
+}
+
+// One card of the folder the address names (`?path=`, the top where it names none). At its head
+// the switch between the two spaces, the folder's crumbs, and Refresh, Download, Upload and
+// Delete, the second and the last acting on the entries selected; under it its entries, folders
+// first as the server lists them, each with its checkbox, its size, the time since it changed and
+// its own Download; the row the address marks (`&file=`) is marked, and focus starts on it. A
+// download is looked at first, and a refusal is shown under its row, or under the head for
+// several; Upload, or files dropped on the card, sends files into the folder shown one by one,
+// after one question for the names already there; Delete asks first. While the workspace is not
+// up (`power`, the code the listing gives for its server) it says so, and asks for nothing. While
+// it is `shown`, a file dropped anywhere on the page is not opened by the browser.
+function FileBrowser({
+  place,
+  shown,
+  power,
+  switched,
+  onSpace,
+}: {
+  place: Place;
+  shown: boolean;
+  power: string | null;
+  switched: RefObject<boolean>;
+  onSpace: (shared: boolean) => void;
+}) {
+  const { base, top } = place;
   const [params] = useSearchParams();
   const path = params.get("path") ?? "";
   const marked = params.get("file");
   const [listing, setListing] = useState<Listing | null>(null);
   const [refusal, setRefusal] = useState<ApiError | null>(null);
   const [loading, setLoading] = useState(false);
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  // The row whose download is looked at, and whether several entries' is.
   const [preparing, setPreparing] = useState<string | null>(null);
+  const [preparingChosen, setPreparingChosen] = useState(false);
   const [refused, setRefused] = useState<Refused | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
+  const [confirming, setConfirming] = useState<Deleting | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [status, setStatus] = useState("");
   const [failures, setFailures] = useState<Refused[]>([]);
+  const [chosenRefusal, setChosenRefusal] = useState<ReactNode>(null);
+  const [absent, setAbsent] = useState<string[]>([]);
   const [kept, setKept] = useState<string[]>([]);
   const [foldersSkipped, setFoldersSkipped] = useState(false);
   const [dropping, setDropping] = useState(false);
   const list = useRef<HTMLUListElement>(null);
   const chooser = useRef<HTMLInputElement>(null);
   const upload = useRef<HTMLButtonElement>(null);
+  const space = useRef<HTMLFieldSetElement>(null);
   // Set as a folder is opened from the card, which moves focus to the list.
   const opened = useRef(false);
   // The folder and file the marked row was last brought into view for.
@@ -102,10 +190,13 @@ export function Files({
     const mine = ++latest.current;
     setLoading(true);
     try {
-      const answer = await api.files.list<Listing>(workspace, path);
+      const answer = await api.files.list<Listing>(base, path);
       if (mine !== latest.current) return;
       setListing(answer);
       setRefusal(null);
+      // what is no longer there is no longer selected
+      const there = new Set(namesOf(answer.entries));
+      setPicked((before) => new Set([...before].filter((name) => there.has(name))));
     } catch (e) {
       if (mine !== latest.current) return;
       setListing(null);
@@ -113,7 +204,7 @@ export function Files({
     } finally {
       if (mine === latest.current) setLoading(false);
     }
-  }, [workspace, path]);
+  }, [base, path]);
 
   const loadNow = useRef(load);
   loadNow.current = load;
@@ -122,19 +213,33 @@ export function Files({
     if (!power) void load();
   }, [load, power]);
 
-  // What was said of the folder before is not said of another.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: cleared whenever the folder shown changes
-  useEffect(() => {
+  // What was said of what was done before goes as something else is done.
+  const clearSaid = useCallback(() => {
     setRefused(null);
     setStatus("");
     setFailures([]);
+    setChosenRefusal(null);
+    setAbsent([]);
     setKept([]);
     setFoldersSkipped(false);
+  }, []);
+
+  // What was said of the folder before, and selected in it, is not of another.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: cleared whenever the folder shown changes
+  useEffect(() => {
+    clearSaid();
+    setPicked(new Set());
     if (opened.current) {
       opened.current = false;
       list.current?.focus();
     }
   }, [path]);
+
+  useEffect(() => {
+    if (!switched.current) return;
+    switched.current = false;
+    space.current?.querySelector<HTMLInputElement>("input:checked")?.focus();
+  }, [switched]);
 
   // Landing on a marked row: it is brought into view and its Download takes focus, once.
   useEffect(() => {
@@ -173,14 +278,35 @@ export function Files({
     opened.current = true;
   };
 
-  async function download(entry: Entry) {
-    if (preparing !== null || listing === null) return;
+  const up = !power;
+  const current = listing !== null && listing.path === path;
+  const busy = uploading || deleting;
+  const canUpload = up && current && !busy;
+  const choosable = current ? listing.entries.filter(selectable) : [];
+  const selected = choosable.filter((e) => picked.has(e.name));
+  // Each of the head's buttons acts on those of the selected it can.
+  const going = selected.filter((e) => e.downloadable);
+  const removing = selected.filter((e) => e.deletable);
+  const waiting = preparing !== null || preparingChosen;
+  const canDownload = going.length > 0 && !waiting;
+  const canDelete = removing.length > 0 && !busy;
+
+  function toggle(name: string) {
+    const next = new Set(picked);
+    if (!next.delete(name)) next.add(name);
+    setPicked(next);
+  }
+
+  // One entry, with what to say once its download has started.
+  async function download(entry: Entry, said = "") {
+    if (waiting || listing === null) return;
     const full = join(listing.path, entry.name);
-    setRefused(null);
+    clearSaid();
     setPreparing(entry.name);
     try {
-      await api.files.check(workspace, full);
-      browser.download(downloadUrl(workspace, full));
+      await api.files.check(base, full);
+      browser.download(downloadUrl(base, { path: full }));
+      if (said && shownPath.current === listing.path) setStatus(said);
     } catch (e) {
       // said only beside a row of the folder still shown
       if (shownPath.current === listing.path)
@@ -190,23 +316,82 @@ export function Files({
     }
   }
 
+  // The selected entries, one as its own row's Download does, several as one zip; those that
+  // cannot be downloaded are left out, which is said.
+  async function downloadSelected() {
+    if (!canDownload || listing === null) return;
+    const folder = listing.path;
+    const here = () => shownPath.current === folder;
+    const some = going.length < selected.length;
+    const said = some ? m.filesDownloadSome(going.length, selected.length) : "";
+    if (going.length === 1) return download(going[0], said);
+    clearSaid();
+    setPreparingChosen(true);
+    try {
+      const names = namesOf(going);
+      const { selection } = await api.files.checkChosen<{ selection: string }>(base, folder, names);
+      browser.download(downloadUrl(base, { selection }));
+      if (said && here()) setStatus(said);
+    } catch (e) {
+      const error = asApiError(e);
+      if (here()) {
+        setChosenRefusal(<ChosenRefusal count={going.length} error={error} />);
+        if (error.code === FILE_NOT_FOUND) void loadNow.current();
+      }
+    } finally {
+      setPreparingChosen(false);
+    }
+  }
+
+  // The entries deleted, each failure named, then the folder listed again; nothing more is said
+  // once another folder is shown.
+  async function remove({ entries, folder }: Deleting) {
+    const here = () => shownPath.current === folder;
+    const names = namesOf(entries);
+    setConfirming(null);
+    clearSaid();
+    setDeleting(true);
+    setStatus(m.filesDeleting(names.length));
+    try {
+      const answer = await api.files.remove<Deleted>(base, folder, names);
+      if (!here()) return;
+      const { deleted } = answer;
+      if (names.length > 1) setStatus(m.filesDeletedCount(deleted.length, names.length));
+      else setStatus(deleted.length === 1 ? m.filesDeleted(deleted[0]) : "");
+      setAbsent(answer.absent);
+      setFailures(
+        answer.failed.map(({ name, code, title }) => ({
+          name,
+          error: led(m.filesDeleteFailed(name), new ApiError(0, code, title)),
+        })),
+      );
+      setPicked(new Set());
+    } catch (e) {
+      if (!here()) return;
+      setStatus("");
+      setChosenRefusal(<ProblemView error={asApiError(e)} />);
+    } finally {
+      setDeleting(false);
+      if (here()) void loadNow.current();
+    }
+  }
+
   // Files chosen or dropped into the folder shown: the names rcman keeps there are refused, a
   // dropped folder is skipped, and the names already there are asked about once.
   function chosen(files: File[], folders: number) {
-    if (listing === null || uploading) return;
+    if (listing === null || busy) return;
     const reserved = listing.reserved ?? [];
-    const going = files.filter((f) => !reserved.includes(f.name));
+    const sending = files.filter((f) => !reserved.includes(f.name));
+    clearSaid();
     setKept(files.filter((f) => reserved.includes(f.name)).map((f) => f.name));
     setFoldersSkipped(folders > 0);
-    setFailures([]);
-    setStatus("");
-    const there = new Set(listing.entries.filter((e) => e.kind === "file").map((e) => e.name));
-    const existing = going.filter((f) => there.has(f.name)).map((f) => f.name);
+    const there = new Set(namesOf(listing.entries.filter((e) => e.kind === "file")));
+    const existing = sending.filter((f) => there.has(f.name)).map((f) => f.name);
     if (existing.length > 0) {
       // The dialog gives focus back to Upload, whatever had it: after a drop, nothing did.
       upload.current?.focus();
-      setAsking({ files: going, existing, folder: listing.path });
-    } else void send(going, [], listing.path);
+      setAsking({ files: sending, existing, folder: listing.path });
+    } else void send(sending, [], listing.path);
   }
 
   // Each file in turn, into `folder`, those named in `replacing` with overwrite: a failure is
@@ -223,15 +408,16 @@ export function Files({
       if (here()) setStatus(m.filesUploading(file.name, i + 1, files.length));
       const replace = replacing.includes(file.name);
       try {
-        await api.files.upload(workspace, folder, file, replace);
+        await api.files.upload(base, folder, file, replace);
         done += 1;
       } catch (e) {
         const error = asApiError(e);
         if (error.code === FILE_EXISTS && !replace) there.push(file);
-        else {
+        else if (here()) {
           // beside those told before, as of the files held back to be asked about first; a new
           // batch (chosen) clears them
-          if (here()) setFailures((told) => [...told, { name: file.name, error }]);
+          const failed = { name: file.name, error: led(m.filesUploadFailed(file.name), error) };
+          setFailures((told) => [...told, failed]);
         }
       }
     }
@@ -261,10 +447,6 @@ export function Files({
     );
   }
 
-  const up = !power;
-  const current = listing !== null && listing.path === path;
-  const canUpload = up && current && !uploading;
-
   function dragging(event: DragEvent) {
     if (!canUpload || !event.dataTransfer?.types.includes("Files")) return;
     event.preventDefault();
@@ -291,7 +473,7 @@ export function Files({
     body = (
       <div className="file-browser-refusal">
         <ProblemView error={refusal} />
-        <p className="muted">{m.filesGoUp}</p>
+        {path !== "" && <p className="muted">{m.filesGoUp}</p>}
       </div>
     );
   else if (listing === null)
@@ -300,13 +482,33 @@ export function Files({
         {m.filesLoading}
       </p>
     );
-  else
+  else {
+    const all = choosable.length > 0 && selected.length === choosable.length;
     body = (
       <>
+        {listing.entries.length > 0 && (
+          <div className="entries-all">
+            <label className="select-all">
+              <input
+                type="checkbox"
+                name="all"
+                checked={all}
+                disabled={choosable.length === 0}
+                onChange={() => setPicked(new Set(all ? [] : namesOf(choosable)))}
+              />
+              {m.selectAll}
+            </label>
+            <span className="muted" role="status">
+              {preparingChosen
+                ? m.filesPreparing
+                : selected.length > 0 && m.filesSelected(selected.length)}
+            </span>
+          </div>
+        )}
         <ul
           ref={list}
           className="entries"
-          aria-label={m.filesAt(listing.path)}
+          aria-label={m.filesAt(listing.path, top)}
           aria-busy={loading && !current}
           tabIndex={-1}
         >
@@ -316,9 +518,11 @@ export function Files({
               entry={entry}
               now={listing.now}
               marked={current && entry.name === marked}
+              picked={current && picked.has(entry.name)}
               preparing={preparing === entry.name}
               refused={refused?.name === entry.name ? refused.error : null}
               to={at(join(listing.path, entry.name))}
+              onPick={() => toggle(entry.name)}
               onOpen={open}
               onDownload={() => download(entry)}
             />
@@ -347,8 +551,15 @@ export function Files({
         )}
       </>
     );
+  }
 
   const parts = path === "" ? [] : path.split("/");
+  let downloadLabel: string = m.filesDownloadSelected;
+  if (going.length === 1) downloadLabel = downloadNamed(going[0]);
+  else if (going.length > 1) downloadLabel = m.filesDownloadCount(going.length);
+  let deleteLabel: string = m.filesDelete;
+  if (removing.length === 1) deleteLabel = m.filesDeleteNamed(removing[0].name);
+  else if (removing.length > 1) deleteLabel = m.filesDeleteCount(removing.length);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the card takes files dropped on it; Upload does the same for keyboard and touch
     <div
@@ -359,6 +570,22 @@ export function Files({
       onDrop={dropped}
     >
       <div className="card-head file-browser-head">
+        {/* waits for an upload or a delete, whose outcome would be lost */}
+        <fieldset ref={space} className="span-picker file-space" disabled={busy}>
+          <legend className="visually-hidden">{m.filesSpace}</legend>
+          {[false, true].map((shared) => (
+            <label key={String(shared)} className="span-choice">
+              <input
+                type="radio"
+                className="visually-hidden"
+                name="space"
+                checked={shared === place.shared}
+                onChange={() => onSpace(shared)}
+              />
+              {shared ? m.filesShared : m.filesOwn}
+            </label>
+          ))}
+        </fieldset>
         <nav aria-label={m.filesPath} className="crumbs">
           <ol>
             <li>
@@ -366,10 +593,10 @@ export function Files({
                 to={at("")}
                 replace
                 onClick={open}
-                translate="no"
+                translate={place.shared ? undefined : "no"}
                 aria-current={parts.length === 0 ? "location" : undefined}
               >
-                {m.filesTop}
+                {top}
               </Link>
             </li>
             {parts.map((part, i) => (
@@ -393,19 +620,6 @@ export function Files({
         </nav>
         {up && (
           <div className="file-browser-actions">
-            {/* kept while another folder is asked for, waiting until it is listed */}
-            {listing !== null && (
-              <button
-                ref={upload}
-                type="button"
-                className="subtle"
-                aria-disabled={!canUpload}
-                onClick={() => canUpload && chooser.current?.click()}
-              >
-                <UploadIcon />
-                {m.filesUpload}
-              </button>
-            )}
             <button
               type="button"
               className={loading ? "subtle icon-button spinning" : "subtle icon-button"}
@@ -415,26 +629,55 @@ export function Files({
             >
               <RefreshIcon />
             </button>
+            <button
+              type="button"
+              className="subtle icon-button"
+              aria-label={downloadLabel}
+              title={downloadLabel}
+              aria-disabled={!canDownload}
+              onClick={() => void downloadSelected()}
+            >
+              <DownloadIcon />
+            </button>
+            <button
+              ref={upload}
+              type="button"
+              className="subtle icon-button"
+              aria-label={m.filesUpload}
+              title={m.filesUpload}
+              aria-disabled={!canUpload}
+              onClick={() => canUpload && chooser.current?.click()}
+            >
+              <UploadIcon />
+            </button>
+            <span className="file-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className="icon-button secondary-danger file-delete"
+              aria-label={deleteLabel}
+              title={deleteLabel}
+              aria-disabled={!canDelete}
+              onClick={() => canDelete && setConfirming({ entries: removing, folder: path })}
+            >
+              <TrashIcon />
+            </button>
           </div>
         )}
       </div>
       <p className="card-status" role="status">
         {status}
       </p>
+      {chosenRefusal}
       {failures.map(({ name, error }) => (
-        <ProblemView
-          key={name}
-          error={
-            new ApiError(
-              error.status,
-              error.code,
-              `${m.filesUploadFailed(name)} ${error.title}`,
-              error.errors,
-              error.extra,
-            )
-          }
-        />
+        <ProblemView key={name} error={error} />
       ))}
+      {absent.length > 0 && (
+        <MessageBar kind="info" role="status">
+          {absent.map((name) => (
+            <p key={name}>{m.filesDeleteAbsent(name)}</p>
+          ))}
+        </MessageBar>
+      )}
       {kept.length > 0 && (
         <MessageBar kind="problem" role="alert">
           {kept.map((name) => (
@@ -452,7 +695,7 @@ export function Files({
         {dropping && (
           <p className="drop-line" aria-hidden="true">
             <UploadIcon />
-            {m.filesDrop(path)}
+            {m.filesDrop(path, top)}
           </p>
         )}
       </div>
@@ -473,8 +716,17 @@ export function Files({
         <ReplaceDialog
           names={asking.existing}
           folder={asking.folder}
+          top={top}
           onAnswer={answered}
           onCancel={() => setAsking(null)}
+        />
+      )}
+      {confirming && (
+        <DeleteDialog
+          entries={confirming.entries}
+          shared={place.shared}
+          onDelete={() => void remove(confirming)}
+          onCancel={() => setConfirming(null)}
         />
       )}
     </div>
@@ -498,26 +750,35 @@ function droppedFiles(data: DataTransfer): { files: File[]; folders: number } {
   return { files, folders };
 }
 
-// An entry's row: its kind's icon, its name, a folder's a link that opens it, its size and the
-// time since it changed, and Download, named after it; a link pointing out of reach says so in
-// their place. While its download is looked at, Download waits, keeping focus, and a refusal is
-// shown under the row.
+const downloadNamed = (entry: Entry) =>
+  opensAsFolder(entry) ? m.filesDownloadFolder(entry.name) : m.filesDownload(entry.name);
+
+// An entry's row: its checkbox, named after it, in a label of its own, so that a touch screen
+// gives the box a finger's room (the name beside it may be a link); its kind's icon, its name, a
+// folder's a link that opens it, its size and the time since it changed, and Download, named
+// after it; a link pointing out of reach says so in their place. One that can be neither
+// downloaded nor deleted has no checkbox. While its download is looked at, Download waits,
+// keeping focus, and a refusal is shown under the row.
 function EntryRow({
   entry,
   now,
   marked,
+  picked,
   preparing,
   refused,
   to,
+  onPick,
   onOpen,
   onDownload,
 }: {
   entry: Entry;
   now: number;
   marked: boolean;
+  picked: boolean;
   preparing: boolean;
   refused: ApiError | null;
   to: { search: string };
+  onPick: () => void;
   onOpen: () => void;
   onDownload: () => void;
 }) {
@@ -530,6 +791,19 @@ function EntryRow({
       className={marked ? "list-row entry selected" : "list-row entry"}
       aria-current={marked ? "true" : undefined}
     >
+      {selectable(entry) ? (
+        <label className="entry-check">
+          <input
+            type="checkbox"
+            name="entry"
+            aria-label={entry.name}
+            checked={picked}
+            onChange={onPick}
+          />
+        </label>
+      ) : (
+        <span className="no-entry-check" aria-hidden="true" />
+      )}
       <span className="entry-icon" role="img" aria-label={m.filesKinds[entry.kind]}>
         <Icon />
       </span>
@@ -556,12 +830,12 @@ function EntryRow({
       </span>
       <span className="entry-action">
         {preparing && <span className="muted">{m.filesPreparing}</span>}
-        {downloadable(entry) && (
+        {entry.downloadable && (
           <button
             type="button"
             className={preparing ? "subtle icon-button spinning" : "subtle icon-button"}
-            aria-label={folder ? m.filesDownloadFolder(entry.name) : m.filesDownload(entry.name)}
-            title={folder ? m.filesDownloadFolder(entry.name) : m.filesDownload(entry.name)}
+            aria-label={downloadNamed(entry)}
+            title={downloadNamed(entry)}
             aria-disabled={preparing || undefined}
             onClick={() => !preparing && onDownload()}
           >
@@ -601,16 +875,38 @@ function RowRefusal({ name, error }: { name: string; error: ApiError }) {
   );
 }
 
+// Why several entries cannot be downloaded together, as RowRefusal says it of one; and which of
+// them is gone.
+function ChosenRefusal({ count, error }: { count: number; error: ApiError }) {
+  const { size, limit_mb: limit, path, name } = error.extra;
+  let said: string | null = null;
+  if (error.code === "selection_too_big" && typeof size === "number" && typeof limit === "number")
+    said = m.filesChosenTooBig(count, formatBytes(size), formatBytes(limit * MB));
+  else if (error.code === "folder_unreadable" && typeof path === "string")
+    said = m.filesChosenUnreadable(path);
+  else if (error.code === FILE_NOT_FOUND && typeof name === "string")
+    said = m.filesChosenGone(name);
+  if (said === null) return <ProblemView error={error} />;
+  return (
+    <MessageBar kind="problem" role="alert">
+      <p>{said}</p>
+      {error.code === "folder_unreadable" && <p>{m.filesUnreadableNext}</p>}
+    </MessageBar>
+  );
+}
+
 // Asks once before files replace those of the same names in the folder: Replace sends them all,
 // Skip sends only the others, and closing it sends nothing.
 function ReplaceDialog({
   names,
   folder,
+  top,
   onAnswer,
   onCancel,
 }: {
   names: string[];
   folder: string;
+  top: string;
   onAnswer: (replace: boolean) => void;
   onCancel: () => void;
 }) {
@@ -626,14 +922,10 @@ function ReplaceDialog({
       onClose={onCancel}
     >
       <form noValidate onSubmit={replace}>
-        <p>{one ? m.filesReplaceBody(names[0], folder) : m.filesReplaceBodyCount(folder)}</p>
-        {!one && (
-          <ul className="replace-names" translate="no">
-            {names.map((name) => (
-              <li key={name}>{name}</li>
-            ))}
-          </ul>
-        )}
+        <p>
+          {one ? m.filesReplaceBody(names[0], folder, top) : m.filesReplaceBodyCount(folder, top)}
+        </p>
+        {!one && <Names names={names} />}
         <div className="actions footer">
           <button type="submit" className="danger">
             {m.filesReplace}
@@ -644,5 +936,56 @@ function ReplaceDialog({
         </div>
       </form>
     </Dialog>
+  );
+}
+
+// Asks before the entries are deleted for good, each named.
+function DeleteDialog({
+  entries,
+  shared,
+  onDelete,
+  onCancel,
+}: {
+  entries: Entry[];
+  shared: boolean;
+  onDelete: () => void;
+  onCancel: () => void;
+}) {
+  const one = entries.length === 1;
+  const folder = entries.some((e) => e.kind === "folder");
+  function remove(event: FormEvent) {
+    event.preventDefault();
+    onDelete();
+  }
+  return (
+    <Dialog
+      owner="DeleteDialog"
+      title={one ? m.filesDeleteTitle(entries[0].name) : m.filesDeleteTitleCount(entries.length)}
+      onClose={onCancel}
+    >
+      <form noValidate onSubmit={remove}>
+        {!one && <Names names={namesOf(entries)} />}
+        <p>{m.filesDeleteBody(one, folder, shared)}</p>
+        <div className="actions footer">
+          <button type="submit" className="danger">
+            {m.filesDelete}
+          </button>
+          <button type="button" onClick={onCancel}>
+            {m.cancel}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+// The names a question is about.
+function Names({ names }: { names: string[] }) {
+  return (
+    <ul className="replace-names" translate="no">
+      {names.map((name) => (
+        <li key={name}>{name}</li>
+      ))}
+    </ul>
   );
 }

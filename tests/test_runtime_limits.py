@@ -11,7 +11,7 @@ from rcman import limits
 from rcman import runtime as rt
 from rcman.limits import Limits, Usage
 
-from tests.test_runtime import account_recorder, podman_runtime, runs
+from tests.test_runtime import account_recorder, podman_runtime, runs, shared_recorder
 
 # --- a systemctl that records what it is asked ----------------------------------------
 
@@ -153,7 +153,8 @@ def test_dropping_limits_reverts_the_slice_and_stops_nothing(tmp_path):
 
 def test_a_workspace_container_is_made_in_its_slice_and_nothing_else_rcman_runs_is(tmp_path):
     """With no limit of its own on processes, else Podman gives the container one; what
-    prepares a workspace, the person's account, is not the person's work and is in no slice."""
+    prepares a workspace, the person's account, is not the person's work and is in no slice. The
+    shared space's container is in a slice of its own, which is given its limits."""
     recorder = account_recorder(tmp_path)
     podman_runtime(tmp_path, recorder).create(rt.Spec("rcman-ws-7", slot=3, workspace=7, person=2))
     workspace = next(r for r in runs(recorder) if "--name=rcman-ws-7" in r)
@@ -165,6 +166,13 @@ def test_a_workspace_container_is_made_in_its_slice_and_nothing_else_rcman_runs_
     assert others  # non-vacuity: the account's
     for other in others:
         assert not [a for a in other if a.startswith(("--cgroup-parent", "--pids-limit"))], other
+    (tmp_path / "shared").mkdir()
+    systemctl, keeper = Systemctl(tmp_path), shared_recorder(tmp_path / "shared")
+    podman_runtime(tmp_path, keeper, systemctl=str(systemctl.program)).start_shared()
+    (shared,) = runs(keeper)
+    assert "--cgroup-parent=rcman-shared.slice" in shared and "--pids-limit=-1" in shared
+    set_on_it = ["--user", "set-property", "--runtime", "rcman-shared.slice"]
+    assert systemctl.calls() == [[*set_on_it, *limits.SHARED_LIMITS.properties()]]
 
 
 # --- the host runtime ------------------------------------------------------------------

@@ -44,16 +44,19 @@ function withQuery(path: string, query?: Query, kept: readonly string[] = []): s
   }
   return params.size ? `${path}?${params}` : path;
 }
-// The query value of a workspace's files that names the path, given even when empty.
+// The query value of the Files tab's requests that names the path, given even when empty.
 const FILES_PATH = ["path"];
 
-// Where a workspace's files are asked for (backend/rcman/routers/files.py).
-const filesOf = (workspace: number) => `/api/workspaces/${workspace}/files`;
+// Where files are asked for: a workspace's (backend/rcman/routers/files.py), and those of the
+// space everyone shares (routers/shared.py), each the base of `api.files` and `downloadUrl`.
+export const filesOf = (workspace: number) => `/api/workspaces/${workspace}/files`;
+export const SHARED_FILES = "/api/shared/files";
 
-// The address of a file's or a folder's download, which the browser itself asks for
-// (browser.download), so that it saves the answer as it streams in.
-export const downloadUrl = (workspace: number, path: string) =>
-  withQuery(`${filesOf(workspace)}/download`, { path }, FILES_PATH);
+// The address of a download, which the browser itself asks for (browser.download), so that it
+// saves the answer as it streams in: a file's or a folder's path, or the selection that
+// `api.files.checkChosen` answered.
+export const downloadUrl = (base: string, what: { path: string } | { selection: string }) =>
+  withQuery(`${base}/download`, what, FILES_PATH);
 
 // Problem details as the server sent them, in a failed response or in an
 // answer that reports one, as an ApiError.
@@ -237,26 +240,23 @@ export const api = {
   patch: <T>(path: string, body: unknown) => request<T>("PATCH", path, body),
   delete: <T>(path: string, query?: Query) => request<T>("DELETE", path, undefined, query),
   openTerminal,
-  // A workspace's files: a folder listed, a download looked at before it starts, and a file
-  // uploaded into a folder, its body the file as it is; with no progress, since only fetch can
-  // be told not to follow the sign-in's redirect.
+  // Files, at the base address of a workspace's or the shared space's (filesOf, SHARED_FILES): a
+  // folder listed, a download looked at before it starts, of one path or of several entries of a
+  // folder, entries of a folder deleted, and a file uploaded into a folder, its body the file as
+  // it is; with no progress, since only fetch can be told not to follow the sign-in's redirect.
   files: {
-    list: <T>(workspace: number, path: string) =>
-      request<T>("GET", filesOf(workspace), undefined, { path }, { kept: FILES_PATH }),
-    check: <T>(workspace: number, path: string) =>
-      request<T>(
-        "GET",
-        `${filesOf(workspace)}/download/check`,
-        undefined,
-        { path },
-        {
-          kept: FILES_PATH,
-        },
-      ),
-    upload: <T>(workspace: number, path: string, file: File, overwrite: boolean) =>
+    list: <T>(base: string, path: string) =>
+      request<T>("GET", base, undefined, { path }, { kept: FILES_PATH }),
+    check: <T>(base: string, path: string) =>
+      request<T>("GET", `${base}/download/check`, undefined, { path }, { kept: FILES_PATH }),
+    checkChosen: <T>(base: string, path: string, names: string[]) =>
+      request<T>("POST", `${base}/download/check`, { path, names }),
+    remove: <T>(base: string, path: string, names: string[]) =>
+      request<T>("POST", `${base}/delete`, { path, names }),
+    upload: <T>(base: string, path: string, file: File, overwrite: boolean) =>
       request<T>(
         "PUT",
-        filesOf(workspace),
+        base,
         file,
         { path, name: file.name, overwrite },
         {

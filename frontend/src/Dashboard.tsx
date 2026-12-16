@@ -997,7 +997,7 @@ function ContainerCard({
   const running = rebuild.state !== null;
   return (
     <PanelSection title={m.containerTitle} headingRef={heading}>
-      <p className="muted">{workspace.source === null ? m.containerEmpty : m.containerIntro}</p>
+      <p className="muted">{m.containerIntro}</p>
       {changed === true && !running && (
         <MessageBar kind="info">
           <p>{m.devcontainerChanged}</p>
@@ -1105,8 +1105,9 @@ const TABS = [
   { name: "terminal", label: m.tabTerminal },
   { name: "files", label: m.tabFiles },
 ] as const;
-// What the Files tab keeps in the address beside it: the folder shown and the row marked.
-const FILES_PLACE = ["path", "file"];
+// What the Files tab keeps in the address beside it: whose files, the folder shown and the row
+// marked.
+const FILES_PLACE = ["space", "path", "file"];
 type TabName = (typeof TABS)[number]["name"];
 
 // Which tab the address shows, and the choice of another, kept in the address in place of

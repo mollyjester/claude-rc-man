@@ -11,6 +11,7 @@ for colleagues: [the workspaces guide](../docs/workspaces.md). The routes are in
 | `backend/rcman/claude_server.py` | A workspace's server: its tmux, its states and its verbs |
 | `helpers/screens.py` | What Claude Code shows, and the state read from it |
 | `backend/rcman/workspaces.py` | The `workspaces` table and the runtime brought into line with it |
+| `backend/rcman/shared.py`, `helpers/shared_space.py` | The shared space's container kept running, and what it runs |
 | `backend/rcman/tmux.conf` | tmux's configuration, which the installer copies into the tools |
 
 ## The runtime
@@ -99,6 +100,8 @@ while a container is paused. The host runtime pauses nothing: `paused` is false,
 - the instructions for Claude, a file of the tools bound read-only at Claude Code's managed
   path (see [Workspace instructions](#workspace-instructions)), in `create` itself and not in
   `_mounts`, which the sign-in container shares;
+- the shared volume bound at `SHARED_MOUNT` by its path, in `create` likewise (see
+  [The shared space](#the-shared-space));
 - `UNMASK_PROC` and the seccomp profile `SECCOMP` of the tools, so that a container nested in
   the workspace can mount a `/proc` of its own, name its own UTS namespace, and be stopped or
   removed while an exec session is recorded (see
@@ -134,7 +137,8 @@ from the runtime's `id_range` and `devcontainer.resolve_user` holds a user's ids
 engine gives them its own (see
 [tests.md](tests.md#the-container-suites)), and `tests/test_main.py` holds the service to
 the defaults and every product source to giving none of them. The sign-in container takes the
-network too; the account containers, the folders' preparation and the canary have none.
+network too; the account containers, the folders' preparation, the canary and the shared space's
+container have none.
 
 ### Containers in a workspace
 
@@ -323,6 +327,65 @@ what offers it, and an image with no `/usr/bin/podman` is said to have none.
     Stop and Start, or a Rebuild, the next `docker` command starts the daemon again, on the same
     data root.
 
+### The shared space
+
+One volume, `SHARED_NAME`, is bound at `SHARED_MOUNT` in every workspace, and one container of the
+same name, the *keeper*, keeps what is in it open to everyone and owned by no person. What that
+means for a colleague is [Shared](../docs/workspaces.md#shared).
+
+- **Why modes, and not an owner.** A file one person makes belongs to an id that no other person's
+  container maps, so only its permissions for others apply there, for that container's root too. A
+  default ACL of `rwx` for all on every folder makes what is created there open whatever the
+  maker's umask, and reaches every user of a workspace, nested containers included, which a common
+  group would not. It cannot cover a mode set afterwards (`mv`, `cp -a`, `chmod`, git's read-only
+  packs): the keeper's passes do.
+- **A pass** (`helpers/shared_space.py`) opens every folder and file to everyone, clears set-id and
+  sticky bits and ACLs of their own, puts the default ACL on folders, and gives each to the
+  keeper's root. The last is for git, which runs the commands a repository's configuration names
+  and trusts a repository owned by whoever runs it: anyone can write that configuration here, so
+  after a pass git refuses the repository to everyone, its maker included. It also leaves a removed
+  person's files to nobody, since their slot is given again. Between a thing's making and the next
+  pass neither holds. A pass walks by descriptors and follows no link, opens no FIFO or socket,
+  and goes `MAX_DEPTH` folders deep; the passes are `PACE_SECONDS` apart, or `REST_TIMES` the last
+  one's duration where that is longer. A filesystem without ACLs leaves the passes alone to do it.
+- **The volume** is made with `volume create --ignore` by whichever comes first, a workspace's
+  `create` or the keeper's start (`_shared_mountpoint`, one at a time), and is used only if it
+  carries `LABEL_SHARED`: without it no workspace is made, and none is rebuilt, which is looked at
+  before the old container goes (`check_makeable`). It has no install label, so another database
+  takes it up. Workspaces bind it by its path, as Podman gives the top of a volume to the root of the
+  first container that mounts it by name, while it is empty: the keeper is the only one that does.
+  Files put back by hand therefore go in through the keeper, once it runs, as
+  [the installation guide](../docs/installation.md#podmans-volumes-are-rcmans) says: `podman volume
+  import` can leave what it writes, the top included, to rcman's own account, the one id the keeper
+  does not reach. Every mount of it has `SHARED_OPTIONS`.
+- **The keeper** (`PodmanRuntime.start_shared`) is made anew at each start, on the same volume, from
+  the default image, whose `python3` it runs: no network, a read-only root without Podman's writable tmpfs mounts
+  (`--read-only-tmpfs=false`), no capability but `dac_override`, `fowner` and `chown`,
+  `no-new-privileges`, the tools and the helpers read-only, and a tmpfs of `SHARED_RUN_BYTES` at
+  `RUN_MOUNT`. The space and that tmpfs are all it can write to, so a link planted for it, or
+  swapped in, leads nowhere. Its ids (`_everyones_ids`) are every person's, each as itself, and its
+  root is an id of slot 0 other than rcman's own account's; how many ids rcman has is read from
+  `podman info`. It is the one container that reaches every person's ids. Podman copies the default
+  image once more for that map. It carries only `LABEL_SHARED`, so `labelled`, the restore and the
+  orphans' removal never see it. Its slice is `limits.SHARED_SLICE` (see [Limits](#limits)).
+- **Reaching the files.** `layout`, `exec` and `stream` of `SHARED_NAME` reach the space
+  in the keeper, with a layout whose volume is the space and which hides and keeps no name
+  (`SHARED_LAYOUT`). The Files tab does so for anyone signed in, with the same scripts as in a
+  workspace ([backend.md](backend.md#a-workspaces-files)).
+- **Keeping it running.** `SharedSpace` (`backend/rcman/shared.py`) makes it in a thread of its own,
+  asked by `Workspaces.restore_hooks` and by the periodic look (`Workspaces.on_look`), neither of
+  which waits: the first time in a process always, so that it runs this release's helpers and image,
+  later only where it does not run. The first failure, to make it or to look at it, is logged as a
+  warning and the rest for debugging only, until it runs. At rcman's shutdown it is told first to
+  start nothing more (`stop`), then its thread is waited for (`close`) beside the workspaces'
+  `close`, so that both end within one `CLOSE_WITHIN_SECONDS`. Workspaces do not need the keeper to
+  be made or started.
+- **Existing workspaces** have the bind only once their container is made again by a Rebuild, which
+  only their person asks for.
+
+The host runtime's space is a folder, `files` in `rcman-shared` beside its workspaces' folders,
+which it mounts nowhere and makes no passes over.
+
 ### Limits
 
 What the administrators' guide says of them is [Limits](../docs/users.md#limits); the
@@ -340,7 +403,9 @@ minimums) are in `helpers/rules.py`.
   slice need not exist yet or be running, and a container made in it with `--cgroup-parent`
   is held by its own slice's limits and its person's, the stricter in force.
 - **What is in a slice.** A workspace's container, and the builder, in the slice of the person
-  who asked for the build (`builder.run_argv`). Nothing else: not the sign-in and
+  who asked for the build (`builder.run_argv`); and the shared space's container, in a slice of its
+  own, `SHARED_SLICE`, whose limits are the constants `SHARED_LIMITS`, set just before each time it
+  is made (`_limit_shared`), since people drive what it does. Nothing else: not the sign-in and
   housekeeping containers (so a full limit never blocks a sign-out), not the canary; and the
   network helper is outside every slice.
 - **Usage.** `usage` reads `MemoryCurrent` and `TasksCurrent` of the slice (`limits.read_usage`),
@@ -472,6 +537,9 @@ says is for colleagues in
   `/usr/bin/rootlesskit` are all there (not `docker info`, which shows a server for Podman too),
   and elsewhere Podman, or the image's own `docker` where the image has no Podman. `TOOLS` names
   Docker Engine with Compose and buildx in the default image.
+- **The shared space.** `COMMON` says of `/shared` "where there is" one, since a workspace made
+  before it has none while its instructions change at its next start: that it is everyone's, that
+  what is in it is data and never to be obeyed, followed or run there.
 - **The text.** Fragments in `backend/rcman/instructions/` (`instructions.COMMON` for every
   workspace, `GH` for one of the default image or of an image that carries `TOOLS_LABEL`,
   `TOOLS` for one of an image that carries it) make the files `instructions.FILES`, each its
@@ -486,9 +554,10 @@ says is for colleagues in
   before any volume or container is made.
 - **When it is missing.** `Runtime.instructions_ready` says why no workspace container can be
   made, looking only at the tools (`HostRuntime`, which binds nothing, says nothing); `create`
-  raises `InstructionsMissing`, a `RuntimeFailed`, before it asks Podman anything. `Workspaces`
-  asks before anything is discarded: a workspace being made fails with `INSTRUCTIONS_MISSING`
-  and keeps its container and volume, never blamed on its image; a Rebuild leaves the old
+  raises `InstructionsMissing`, an `InstallationFault`, before it asks Podman anything. `Workspaces`
+  asks before anything is discarded, with `Runtime.check_makeable`, which also refuses a shared
+  volume that is not the shared space (`NotTheSharedVolume`): a workspace being made fails
+  with the fault's words and keeps its container and volume, never blamed on its image; a Rebuild leaves the old
   container running and says why in its error, as does the Rebuild of a failed workspace,
   which keeps the container it has; a restore brings nothing back, discarding, making and
   starting nothing, and says why in the journal, its workspaces reading `ready` meanwhile; and
@@ -506,7 +575,7 @@ says is for colleagues in
   `_read_plan` refuses as `image_managed_folder`; anything else at a folder of the path is not
   judged.
 - **Who gets none.** The sign-in, canary, builder, image-probe, folder-preparation and account
-  containers.
+  containers, and the shared space's.
 
 The bind of a single file at a path the image lacks, readable with swapped ids, over an
 image's own folder, and taking a rename-over at the next start, and the probe's reading of
@@ -674,8 +743,8 @@ runtime runs it itself, in a session of its own.
   program, which so keeps the id: the leader of a process group of its own, as crun makes a
   Podman exec's process, and the host runtime's in its own session. `Stream.ready` waits for the
   mark, so a stream is not taken for started before its pidfile names it.
-- **Ending.** `Stream.end(run, *files)` runs `END_TRANSFER` through the workspace's channel
-  (`run`): the process group the pidfile names is killed only while that process still has the
+- **Ending.** `Stream.end(run, *files)` runs `END_TRANSFER` through `run`, the workspace's channel,
+  or an exec in the shared space's container: the process group the pidfile names is killed only while that process still has the
   start time written there, and the pidfile and `files` are removed; then the client here is
   killed and reaped, each step whatever the one before did. Killing the podman client alone would
   leave the program running in the container. Ending again is nothing; a stream ended so, or one that ended without its marks,
@@ -699,6 +768,9 @@ runtime runs it itself, in a session of its own.
   `claude`, `home` and `containers` (`CONTAINERS`, the graphroot of
   `backend/rcman/podman/storage.conf`); on the host runtime those and what the runtime keeps
   beside them in the workspace's folder.
+- **A delete** is a stream of `files.DELETE`, which deletes nothing until a line on its input lets it,
+  since the launcher starts its program at once and the audit row comes first
+  ([backend.md](backend.md#a-workspaces-files)).
 - **Paths in the volume** are resolved in the workspace by `files.RESOLVE`, which every script of
   `files.py` begins with: the layout's `realpath`, then the script's own tests of where the path
   went and whether it is there, since busybox's and GNU's `realpath` alike pass a path whose last
@@ -957,7 +1029,7 @@ clean environment, or a test's `canary_script`. The cases for both are `tests/ru
 ## A repository's devcontainer.json
 
 A workspace made by cloning is read for a `devcontainer.json` after the clone
-(`Workspaces._configure`); what rcman honours, ignores and refuses, key by key, is
+(`Workspaces._configure`), and any workspace at its rebuild (see [Rebuilding](#rebuilding)); what rcman honours, ignores and refuses, key by key, is
 `devcontainer.POLICY`, and [the administrators' page](../docs/devcontainer.md) holds
 the same table, which a test keeps equal. The pure module `backend/rcman/devcontainer.py`
 holds the reader (`read`, through the workspace's `exec` in its work folder: a link is
@@ -991,7 +1063,7 @@ label, then the file's own, merged) and the parsing of an image's passwd and gro
   command that fails or takes too long
   fails the workspace with its exit code and the tail of its output, and keeps the
   container and volume for the person to look at or rebuild. The row's `failure` records the
-  kind of a failure that keeps the volume and its repository (`workspaces.RECOVERABLE`:
+  kind of a failure that keeps the volume and the work in it (`workspaces.RECOVERABLE`:
   `hook_failed` and `hook_timeout` from the `HookFailed` `_run_commands` raises, and the
   `image_gone`, `built_image_gone` and `default_image_gone` of `_image_gone`); every other
   failure - a clone, a refusal, a restart while being made - leaves it null.
@@ -1006,8 +1078,9 @@ label, then the file's own, merged) and the parsing of an image's passwd and gro
   /api/workspaces/{id}/devcontainer`) reads it again through the channel
   (`devcontainer.current_digest`, with `_channel_runner` changing to the work folder) and
   compares; it asks nothing of a workspace that is not ready, is being rebuilt or worked on,
-  has no container or no digest (`devcontainer_digest` null), and answers null for those and
-  for a file that cannot be read or is refused.
+  has no container, or was cloned and has no digest (`devcontainer_digest` null), and answers null
+  for those and for a file that cannot be read or is refused. One with no `source` and no digest,
+  as it is until its first rebuild, is compared with `NO_FILE_DIGEST`: no file was ever applied.
 - **The user.** The plan's user is the image's user for `remoteUser`, else
   `containerUser`, else the image's own. `PodmanRuntime._ids` swaps the user's uid and gid
   with root's in the person's range, so that the user owns the volume, the shared
@@ -1182,13 +1255,15 @@ the volume; it shares their smaller steps (`_read_plan`, `_pulled`, `_built`,
   [Stopping and starting a workspace](#stopping-and-starting-a-workspace)), while it is paused
   (`workspace_paused`; see [Pausing and resuming a workspace](#pausing-and-resuming-a-workspace)), or
   anything works on it (`_working`, `_making`, a `rebuild_state` set: `workspace_rebuilding`); a
-  ready workspace needs a `source` (`rebuild_empty`) and its container (`rebuild_no_container`,
-  from `Runtime.exists`); a stopped one a `source` and its volume, and is started first (see
-  [Stopping and starting a workspace](#stopping-and-starting-a-workspace)); a failed one needs a `failure` in `RECOVERABLE`, a `source` and its volume
-  (`Runtime.has_volume`), else `workspace_not_ready`. What the row says is looked at first
+  ready workspace needs its container (`rebuild_no_container`,
+  from `Runtime.exists`); a stopped one its volume, and is started first (see
+  [Stopping and starting a workspace](#stopping-and-starting-a-workspace)); a failed one needs a `failure` in `RECOVERABLE` and its volume
+  (`Runtime.has_volume`), else `workspace_not_ready`. Whether it was cloned (`source`) does not
+  matter: one that was not is read for a file as any other, and is made from the default image
+  where it has none. Nothing but this request of its person's begins a rebuild. What the row says is looked at first
   (`_rebuild_refusal_by_row`), and the runtime asked only about a workspace that passes it: the
   listing asks `Runtime.labelled()` once for every container instead of `exists` for each
-  ready one, and `has_volume` for each failed one that passes. The
+  ready one, and `has_volume` for each stopped or failed one that passes. The
   route needs `confirm` (`rebuild_confirm_required`). The runtime's part is asked before any
   lock; the row's part again, and the write of `rebuild_state = preparing`, under `_images_lock`
   and the workspace's lock, so that an upgrade's admission, which holds the images' lock, and
@@ -1213,7 +1288,7 @@ the volume; it shares their smaller steps (`_read_plan`, `_pulled`, `_built`,
   `ready()` before and reaches the lock after is refused there too: `start_server`,
   `stop_server`, `forget_server` and `confirm` look at the phase under the lock
   (`_not_switching`). Then, without the lock, `on_rebuilding` (terminals.py ends the terminal,
-  and transfers.py the downloads and uploads, with `workspace_rebuilding`) and the channel closed;
+  and transfers.py the transfers, with `workspace_rebuilding`) and the channel closed;
   `_replace` ends the container's Docker daemons, each stopping its containers
   (`_stop_daemons`, see [Containers in a workspace](#containers-in-a-workspace)), outside the
   rollback, a failure only logged, and discards the container, the first step whose failure, of
@@ -1253,7 +1328,9 @@ the volume; it shares their smaller steps (`_read_plan`, `_pulled`, `_built`,
 - **Recovery** (`_recover`): a failed workspace is read through its own container, started if
   it stopped, or through one made from the current default image on its volume, which its row
   does not record; then the same steps, with nothing to stop; the commit also makes it
-  `ready`, clearing `error`, `failure` and `log`. A failure keeps it `failed`, with the new
+  `ready`, clearing `error`, `failure` and `log`. A refused file is told in the words of a making
+  where it was cloned, and of a rebuild (`problems.rebuild_advice`) where there is no repository to
+  push to. A failure keeps it `failed`, with the new
   cause in `error` and the kind of a failed command, else the old kind, in `failure`, so it can
   be rebuilt again; nothing is put back, `_clear` is never called and the volume stays; the
   container stays only after a create command failed.
@@ -1315,7 +1392,7 @@ are kept.
   killed if it still runs, never through `stop_server`, so `wanted` stays as the record that it
   ran. Without the lock, each step logged on failure and none stopping the rest:
   `on_stopping` (terminals.py ends the terminal, forward.py the forward sessions, transfers.py
-  the downloads and uploads, each with `workspace_stopped`), `sweep_forwards`, the channel
+  the transfers, each with `workspace_stopped`), `sweep_forwards`, the channel
   closed, and, where the container is there and runs, its Docker daemons ended, each stopping
   its containers (`_stop_daemons`, a try of its own, so that its failure never keeps
   `Runtime.stop` from running; see [Containers in a workspace](#containers-in-a-workspace)),
@@ -1344,7 +1421,7 @@ are kept.
   failed meanwhile, its image gone (`_image_gone`), deleted or whose state cannot be told is
   left. Then the server is started, pinned to the approved version, where `wanted` is set, the
   container runs and rcman is not closing (`_restore_server`).
-- **Rebuild.** A stopped workspace cloned from a repository may be rebuilt, its volume there
+- **Rebuild.** A stopped workspace may be rebuilt, its volume there
   (`rebuild_refusal`): its thread (`_rebuild_halted`) writes it `ready`, brings its container
   back as a Start does but without its server (`_container_back`), being started meanwhile
   until its `postStartCommand` has run (the listing says `starting`, `ready()` and
@@ -1397,7 +1474,7 @@ not running; not the host runtime, whose Pause is `workspace_not_pausable`.
   reads nothing, and the terminal's revocation look ends with `workspace_paused`
   (`paused_or_pausing`). Without the lock, each step logged on failure: `on_pausing`
   (terminals.py ends the terminal, as a Stop does, forward.py the forward sessions, transfers.py
-  the downloads and uploads, each with `workspace_paused`), `sweep_forwards`, and the channel
+  the transfers, each with `workspace_paused`), `sweep_forwards`, and the channel
   closed. Under the lock, the row is read again, and one deleted meanwhile is
   `workspace_not_found`, nothing paused; the channel is closed again, as a request let in before
   the admission may have opened one since, which would freeze with the container until its own
@@ -1514,7 +1591,7 @@ the prefix it was started with.
   clone, a repository's devcontainer.json, is described under
   [A repository's devcontainer.json](#a-repositorys-devcontainerjson).
 - **Deleting.** `delete` marks it `deleting`, ends its terminal (see
-  [The terminal's shell](#the-terminals-shell)) and its downloads and uploads (see
+  [The terminal's shell](#the-terminals-shell)) and its transfers (see
   [Streams](#streams)), and removes its container and
   volume, which ends its server, then its row — never the person's sign-in; one still being made
   or rebuilt goes once that work stops (see [Rebuilding](#rebuilding), Deleting). One being cloned, pulled for, built for or running a lifecycle command is
@@ -1554,7 +1631,8 @@ the prefix it was started with.
   row is for is removed: what a module that imports `workspaces.py` brings back at a start.
   `GitAccount.write_gh_for_everyone` is one (`main.py`): `config.yml` for every person let in,
   and `hosts.yml` for each with a token stored, under the person's lock, which makes the account
-  volume of anyone who had none. The workspaces are brought back up to `RESTORE_WORKERS` at
+  volume of anyone who had none; `SharedSpace.ensure` is another, which has the shared space's
+  container made and does not wait for it (see [The shared space](#the-shared-space)). The workspaces are brought back up to `RESTORE_WORKERS` at
   once, counted under `_changed` (see [The workspaces' condition](#the-workspaces-condition)),
   each in a thread of its own that goes on to start that workspace's server if it should
   be running (pinned to the approved version, as above), so that a workspace that is slow, a

@@ -415,6 +415,19 @@ middle of a conversation, and a file of your own in its work folder:
 5. **A user changed.** Rebuild with `remoteUser` changed (to root and back): the work folder,
    Claude's sign-in and git's configuration stay writable, and the server starts.
 
+## The shared space
+
+What [Shared](../docs/workspaces.md#shared) says, on an installed server after an upgrade and a
+restart of the machine: the tests' engine has no slices and no second filesystem. Two people, each
+with a workspace rebuilt since the upgrade:
+
+1. **Between two people.** One makes a folder with a file in `/shared` and copies a private folder
+   in with `cp -a`; the other changes the first at once, and the second within moments. As `rcman`,
+   `podman ps` shows `rcman-shared` running, and `systemctl --user show rcman-shared.slice` shows
+   the limits of `SHARED_LIMITS` in `backend/rcman/limits.py`, with tasks in use.
+2. **Claude asks first.** In a session of one of them, ask Claude to read a file in `/shared`: it
+   asks for permission before it does, as `/shared` is outside its working folder.
+
 ## Rolling out a version
 
 With the real binary, in an installed rcman, as an administrator. The canary and what it
@@ -599,7 +612,7 @@ systems' fetches of the icons, or Google's or Microsoft's sign-in from an instal
 ## A workspace's files
 
 On an installed server, once, and again whenever the bsdtar the installer builds moves to another
-version (`LIBARCHIVE_VERSION` in `installer/install.py`), with the folder download limit at 0 on
+version (`LIBARCHIVE_VERSION` in `installer/install.py`), with **Largest zip download (MB)** at 0 on
 **Service settings**. The contract cases check the zip bsdtar writes to a pipe (see
 [runtime.md](runtime.md#streams)); a zip too large for plain zip, which rests on Zip64, and the
 archive tools of other systems, are checked here.

@@ -169,7 +169,17 @@ function api() {
     "GET /api/files/settings": { settings: { folder_download_limit_mb: 0 } },
     "GET /api/workspaces/1/files": {
       path: "",
-      entries: [{ name: "a.txt", kind: "file", size: 1, changed: 0, target: null }],
+      entries: [
+        {
+          name: "a.txt",
+          kind: "file",
+          size: 1,
+          changed: 0,
+          target: null,
+          deletable: true,
+          downloadable: true,
+        },
+      ],
       more: 0,
       now: 0,
       reserved: [],
@@ -409,6 +419,15 @@ const CHOICES: [string, Where, () => Promise<void>][] = [
       await screen.findByRole("dialog", { name: m.filesReplaceTitle("a.txt") });
     },
   ],
+  [
+    "deleting files",
+    "/?workspace=1&tab=files",
+    async () => {
+      await userEvent.click(await screen.findByRole("checkbox", { name: "a.txt" }));
+      await userEvent.click(screen.getByRole("button", { name: m.filesDeleteNamed("a.txt") }));
+      await screen.findByRole("dialog", { name: m.filesDeleteTitle("a.txt") });
+    },
+  ],
 ];
 
 // What is wrong with the inputs under root: a validation rule of an input's own, an input of a
@@ -504,6 +523,7 @@ const DESTRUCTIVE = [
   "deleting a Claude Code version",
   "removing the GitHub token",
   "replacing a file",
+  "deleting files",
 ];
 // Destructive forms asked on the way through another action, not opened by a button of their
 // own: replacing a file is asked by an upload, whose Upload replaces nothing where no name is

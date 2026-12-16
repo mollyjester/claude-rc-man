@@ -351,6 +351,12 @@ started in it with `podman run --network=pasta`, so the workspace's user can mak
 tun and tap interfaces in network namespaces of their own, which reach nothing the
 workspace cannot.
 
+Every workspace reaches one thing of other people's: the space everyone shares, `/shared` (see
+[Shared](workspaces.md#shared)). It is mounted so that no device and no set-user-id program in it
+has any effect. What keeps it is the one container that can reach every person's range of user ids:
+it mounts nothing of theirs but that space, has no network, can write nowhere else but a small
+folder in memory, and runs only rcman's own fixed programs.
+
 ## Podman's volumes are rcman's
 
 rcman keeps each workspace, and each person's Claude sign-in, in volumes of its
@@ -369,6 +375,33 @@ Each workspace container also has a volume of its own at `/tmp`, which Podman ma
 container and names with a long hex string in `podman volume ls`, with no label. It goes when its
 container is removed, and while the container exists, running or stopped, Podman counts it as
 used, so a prune does not take it; it holds only what the workspace's programs left in `/tmp`.
+
+The space everyone shares (see [Shared](workspaces.md#shared)) is the volume `rcman-shared`, labelled
+`rcman.shared`. A container of the same name keeps it open to everyone, and rcman makes that
+container again each time it starts, on the same files. A prune of volumes takes the space with
+everything in it while that container is not there. rcman never removes the volume, and takes it up
+again after its database was lost or replaced.
+
+rcman uses no volume of that name that lacks the label, such as one restored by hand: it then makes
+and rebuilds no workspace, and says why. To put that right, keep the files aside and make the volume
+again with the label, each command run as below:
+
+```
+podman volume export --output /var/lib/rcman/shared.tar rcman-shared
+podman volume rm rcman-shared
+podman volume create --label rcman.shared=1 rcman-shared
+```
+
+rcman soon starts the container by itself. Once `podman ps` lists `rcman-shared`, put the files back
+through it, with a command run the same way:
+
+```
+podman exec --interactive rcman-shared tar -x --no-same-owner -C /shared < /var/lib/rcman/shared.tar
+```
+
+Do not use `podman volume import` for this: it can leave files, or the whole space, that the container
+cannot open to everyone. Then remove `/var/lib/rcman/shared.tar`. A workspace that ran meanwhile has the
+space again after **Stop workspace** and **Start workspace**.
 
 To look at rcman's Podman, run it as `rcman` from a root shell, with the
 environment the installer runs its Podman commands with:
@@ -577,11 +610,11 @@ runs again.
 
 A workspace keeps the container and the image it was made with: where an upgrade changes how
 rcman makes a workspace's container, or the default image, only the workspaces made or rebuilt
-after it have the change. One made before keeps what it had; to give it the change, a colleague
-rebuilds one cloned from a repository, which makes its container again on the same volume, from the current default
-image where its repository has no devcontainer.json (see
-[Rebuilding a workspace](devcontainer.md#rebuilding-a-workspace)), or makes a new workspace in
-its place. A workspace whose container or image lacks what containers need
+after it have the change, such as `/shared` in a workspace made before rcman had it. One made
+before keeps what it had; to give it the change, the colleague whose it is rebuilds it, when it
+suits them, which makes its container again on the same volume, from the current default
+image where there is no devcontainer.json in its work folder (see
+[Rebuilding a workspace](devcontainer.md#rebuilding-a-workspace)). Nothing rebuilds a workspace by itself. A workspace whose container or image lacks what containers need
 there says so when `podman` or `docker` runs in it (see [Containers](workspaces.md#containers)).
 
 A server keeps the environment it was started with. Where an upgrade changes
@@ -737,7 +770,7 @@ Cloud console when you have no use for it.
    and its rotated files, is Caddy's: delete them if you want them gone.
 3. **Remove every workspace, image and volume.** Everything rcman's Podman holds
    is in rcman's home, `/var/lib/rcman`: the workspaces' containers, the volumes
-   of their files and of each person's Claude sign-in, and the images (the
+   of their files, of each person's Claude sign-in and of what everyone shares, and the images (the
    default workspace image, the builder and those built from repositories). Ask
    Podman to remove them while rcman's user manager still runs:
 
