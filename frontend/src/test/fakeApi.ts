@@ -9,6 +9,7 @@ export type Reply =
   | Problem
   | Unreachable
   | SignedOut
+  | Blob
   | Record<string, unknown>
   | unknown[];
 
@@ -86,6 +87,13 @@ export function fakeApi(routes: Routes) {
       return new Response(JSON.stringify(reply.body), {
         status: reply.status,
         headers: { "content-type": "application/problem+json" },
+      });
+    }
+    // a file's bytes, sent as they are, with their own type
+    if (reply instanceof Blob) {
+      return new Response(await reply.arrayBuffer(), {
+        status: 200,
+        headers: { "content-type": reply.type },
       });
     }
     return new Response(JSON.stringify(reply), {

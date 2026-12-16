@@ -1,7 +1,7 @@
 """A workspace's files, and the shared space's, as the Files tab reaches them: fixed scripts the
 shell there runs with ``-c``, as a short question (a path's kind, a listing, an upload's early
 checks: transfers.py ``Place.ask``), as an exec of its own (a folder's scan), or as a stream
-(runtime.py ``Runtime.stream``: a download, an upload, a delete).
+(runtime.py ``Runtime.stream``: a download, a file opened in the page, an upload, a delete).
 
 **One resolver.** Every script begins with ``RESOLVE``, in the same process as what it reads or
 writes. Its arguments are the volume (``Layout.volume``), the names at its top that are hidden
@@ -37,6 +37,7 @@ Python standard library and the backend's runtime only.
 from __future__ import annotations
 
 import itertools
+import posixpath
 import secrets
 import shlex
 import stat
@@ -191,6 +192,33 @@ exec {_BSDTAR} -C "${{parent:-/}}" -- "./${{p##*/}}";
 # A file's bytes on standard output.
 CAT = RESOLVE + '[ -f "$p" ] || exit 15;\nexec @CAT@ "$p";\n'
 
+# A file opened in the page, on standard output, as no audit row is written for it: $1 what the
+# name it resolved to must end with, the ending its kind was judged by, empty for any. The path may
+# lead elsewhere by now than when it was judged, so the file is opened first, and what is checked
+# is the path realpath finds for what was opened: it takes the name the kernel gives that and walks
+# it again. The bytes are sent from what was opened. A file that cannot be opened ends the shell.
+OPEN = (
+    RESOLVE
+    + """[ -f "$p" ] || exit 15;
+exec < "$p";
+opened=$(@REALPATH@ /proc/self/fd/0) || exit 11;
+reachable "$opened" || exit 10;
+case $opened in *"$1") ;; *) exit 10 ;; esac;
+exec @CAT@;
+"""
+)
+
+# The images the page opens as images, by the ending of their names in lower case, each with the
+# type it is sent as. Any other file is opened as text: SVG and HTML, which a browser would run
+# scripts of, among them.
+IMAGE_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+}
+TEXT_TYPE = "text/plain; charset=utf-8"
+
 # A folder looked through before it downloads, from the volume: $1 the limit in bytes, 0 for
 # none, $2 the seconds each of find and du may take, after which it is killed (TIMED_OUT), and the
 # rest the names chosen of it, where not all of it downloads. On standard output, each path the
@@ -328,6 +356,12 @@ def cat_argv(layout: Layout, path: str) -> list[str]:
     return _argv(layout, CAT, path)
 
 
+def open_argv(layout: Layout, path: str, ending: str) -> list[str]:
+    """What writes the file ``path`` on standard output, once its own name ends with ``ending``
+    (``OPEN``)."""
+    return _argv(layout, OPEN, path, ending)
+
+
 def scan_argv(
     layout: Layout, path: str, limit_bytes: int, seconds: int, names: Sequence[str] = ()
 ) -> list[str]:
@@ -400,6 +434,13 @@ class Kind:
             return layout.top_zip
         name = self.path.rpartition("/")[2]
         return f"{name}.zip" if self.kind == "folder" else name
+
+    def image(self) -> tuple[str, str] | None:
+        """Where it is opened as an image, by the name it resolved to: the ending that says so,
+        as the name has it, and the type it is sent as (``IMAGE_TYPES``)."""
+        ending = posixpath.splitext(self.path)[1]
+        media = IMAGE_TYPES.get(ending.lower())
+        return None if media is None else (ending, media)
 
     def selection_name(self, layout: Layout) -> str:
         """What a zip of entries chosen of this folder is saved as, told apart from the whole

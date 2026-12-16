@@ -768,6 +768,8 @@ runtime runs it itself, in a session of its own.
   `claude`, `home` and `containers` (`CONTAINERS`, the graphroot of
   `backend/rcman/podman/storage.conf`); on the host runtime those and what the runtime keeps
   beside them in the workspace's folder.
+- **A file opened in the page** is a stream of `files.OPEN`, which sends a file only where its path
+  still leads to one of the kind it was judged to be ([backend.md](backend.md#a-workspaces-files)).
 - **A delete** is a stream of `files.DELETE`, which deletes nothing until a line on its input lets it,
   since the launcher starts its program at once and the audit row comes first
   ([backend.md](backend.md#a-workspaces-files)).

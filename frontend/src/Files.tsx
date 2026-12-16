@@ -68,8 +68,9 @@ const FILE_EXISTS = "file_exists";
 const FILE_NOT_FOUND = "file_not_found";
 // The address's word for the space everyone shares (`?space=`); the workspace's own has none.
 const SHARED = "shared";
-// A megabyte as the server counts the limit: a million bytes.
+// A megabyte and a kilobyte as the server counts the limits: a million bytes and a thousand.
 const MB = 1_000_000;
+const KB = 1000;
 
 const join = (folder: string, name: string) => (folder === "" ? name : `${folder}/${name}`);
 const opensAsFolder = (e: Entry) =>
@@ -130,12 +131,13 @@ export function Files({
 // the switch between the two spaces, the folder's crumbs, and Refresh, Download, Upload and
 // Delete, the second and the last acting on the entries selected; under it its entries, folders
 // first as the server lists them, each with its checkbox, its size, the time since it changed and
-// its own Download; the row the address marks (`&file=`) is marked, and focus starts on it. A
-// download is looked at first, and a refusal is shown under its row, or under the head for
-// several; Upload, or files dropped on the card, sends files into the folder shown one by one,
-// after one question for the names already there; Delete asks first. While the workspace is not
-// up (`power`, the code the listing gives for its server) it says so, and asks for nothing. While
-// it is `shown`, a file dropped anywhere on the page is not opened by the browser.
+// its own Download, a file opened over the page by its name; the row the address marks (`&file=`)
+// is marked, and focus starts on it. A download is looked at first, and a refusal is shown under
+// its row, or under the head for several; Upload, or files dropped on the card, sends files into
+// the folder shown one by one, after one question for the names already there; Delete asks first.
+// While the workspace is not up (`power`, the code the listing gives for its server) it says so,
+// and asks for nothing. While it is `shown`, a file dropped anywhere on the page is not opened by
+// the browser.
 function FileBrowser({
   place,
   shown,
@@ -161,6 +163,8 @@ function FileBrowser({
   const [preparing, setPreparing] = useState<string | null>(null);
   const [preparingChosen, setPreparingChosen] = useState(false);
   const [refused, setRefused] = useState<Refused | null>(null);
+  // The file opened over the page, and its path.
+  const [opening, setOpening] = useState<{ entry: Entry; path: string } | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
   const [confirming, setConfirming] = useState<Deleting | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -229,6 +233,7 @@ function FileBrowser({
   useEffect(() => {
     clearSaid();
     setPicked(new Set());
+    setOpening(null);
     if (opened.current) {
       opened.current = false;
       list.current?.focus();
@@ -241,7 +246,8 @@ function FileBrowser({
     space.current?.querySelector<HTMLInputElement>("input:checked")?.focus();
   }, [switched]);
 
-  // Landing on a marked row: it is brought into view and its Download takes focus, once.
+  // Landing on a marked row: it is brought into view and its Download, not the button its name
+  // may be, takes focus, once.
   useEffect(() => {
     if (!shown || marked === null || listing?.path !== path) return;
     const at = `${path}\n${marked}`;
@@ -249,7 +255,8 @@ function FileBrowser({
     landed.current = at;
     const row = list.current?.querySelector<HTMLElement>('li[aria-current="true"]');
     row?.scrollIntoView?.({ block: "nearest" });
-    (row?.querySelector<HTMLElement>("button") ?? row?.querySelector("a") ?? list.current)?.focus();
+    const download = row?.querySelector<HTMLElement>(".entry-action button");
+    (download ?? row?.querySelector("a") ?? list.current)?.focus();
   }, [shown, marked, path, listing]);
 
   // While the tab is shown, a file dropped outside the card is not opened by the browser.
@@ -524,6 +531,7 @@ function FileBrowser({
               to={at(join(listing.path, entry.name))}
               onPick={() => toggle(entry.name)}
               onOpen={open}
+              onOpenFile={() => setOpening({ entry, path: join(listing.path, entry.name) })}
               onDownload={() => download(entry)}
             />
           ))}
@@ -712,6 +720,18 @@ function FileBrowser({
           chosen(files, 0);
         }}
       />
+      {opening && (
+        <OpenDialog
+          base={base}
+          path={opening.path}
+          name={opening.entry.name}
+          onDownload={() => {
+            setOpening(null);
+            void download(opening.entry);
+          }}
+          onClose={() => setOpening(null)}
+        />
+      )}
       {asking && (
         <ReplaceDialog
           names={asking.existing}
@@ -755,10 +775,10 @@ const downloadNamed = (entry: Entry) =>
 
 // An entry's row: its checkbox, named after it, in a label of its own, so that a touch screen
 // gives the box a finger's room (the name beside it may be a link); its kind's icon, its name, a
-// folder's a link that opens it, its size and the time since it changed, and Download, named
-// after it; a link pointing out of reach says so in their place. One that can be neither
-// downloaded nor deleted has no checkbox. While its download is looked at, Download waits,
-// keeping focus, and a refusal is shown under the row.
+// folder's a link that opens it and a file's a button that opens it over the page, its size and
+// the time since it changed, and Download, named after it; a link pointing out of reach says so in
+// their place. One that can be neither downloaded nor deleted has no checkbox. While its download
+// is looked at, Download waits, keeping focus, and a refusal is shown under the row.
 function EntryRow({
   entry,
   now,
@@ -769,6 +789,7 @@ function EntryRow({
   to,
   onPick,
   onOpen,
+  onOpenFile,
   onDownload,
 }: {
   entry: Entry;
@@ -780,6 +801,7 @@ function EntryRow({
   to: { search: string };
   onPick: () => void;
   onOpen: () => void;
+  onOpenFile: () => void;
   onDownload: () => void;
 }) {
   const Icon = ICONS[entry.kind];
@@ -812,6 +834,10 @@ function EntryRow({
           <Link className="entry-name" to={to} replace onClick={onOpen} translate="no">
             {entry.name}
           </Link>
+        ) : entry.downloadable ? (
+          <button type="button" className="entry-name" translate="no" onClick={onOpenFile}>
+            {entry.name}
+          </button>
         ) : (
           <span className="entry-name" translate="no">
             {entry.name}
@@ -891,6 +917,105 @@ function ChosenRefusal({ count, error }: { count: number; error: ApiError }) {
     <MessageBar kind="problem" role="alert">
       <p>{said}</p>
       {error.code === "folder_unreadable" && <p>{m.filesUnreadableNext}</p>}
+    </MessageBar>
+  );
+}
+
+// A file opened over the page: "Opening…" while it loads, then it, or why not, over Download,
+// which closes the dialog and downloads it as its row does. What it is, the server says by its
+// answer's type, one of a fixed few: an image, shown from an object URL that goes with the dialog,
+// or text, put in as text and never as a page, whatever it holds. Closing the dialog ends the
+// loading. Focus starts on the dialog, which the arrow keys then scroll.
+function OpenDialog({
+  base,
+  path,
+  name,
+  onDownload,
+  onClose,
+}: {
+  base: string;
+  path: string;
+  name: string;
+  onDownload: () => void;
+  onClose: () => void;
+}) {
+  const [shown, setShown] = useState<{ text: string } | { image: string } | null>(null);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [broken, setBroken] = useState(false);
+
+  useEffect(() => {
+    const closed = new AbortController();
+    let url: string | null = null;
+    async function load() {
+      const file = await api.files.open(base, path, closed.signal);
+      const text = file.type.startsWith("image/") ? null : await file.text();
+      if (closed.signal.aborted) return;
+      if (text !== null) return setShown({ text });
+      url = URL.createObjectURL(file);
+      setShown({ image: url });
+    }
+    load().catch((e) => {
+      if (!closed.signal.aborted) setError(asApiError(e));
+    });
+    return () => {
+      closed.abort();
+      if (url !== null) URL.revokeObjectURL(url);
+    };
+  }, [base, path]);
+
+  function download(event: FormEvent) {
+    event.preventDefault();
+    onDownload();
+  }
+
+  let body: ReactNode;
+  if (error) body = <OpenRefusal error={error} />;
+  else if (broken)
+    body = (
+      <MessageBar kind="problem" role="alert">
+        <p>{m.filesOpenNoImage}</p>
+      </MessageBar>
+    );
+  else if (shown === null)
+    body = (
+      <p className="muted" role="status">
+        {m.filesOpening}
+      </p>
+    );
+  else if ("image" in shown)
+    body = (
+      <img className="opened-image" src={shown.image} alt={name} onError={() => setBroken(true)} />
+    );
+  else if (shown.text === "") body = <p className="muted">{m.filesOpenEmpty}</p>;
+  else
+    body = (
+      <pre className="opened-text" translate="no">
+        {shown.text}
+      </pre>
+    );
+  return (
+    <Dialog owner="OpenDialog" title={name} onClose={onClose} large focusDialog>
+      <form noValidate onSubmit={download}>
+        {body}
+        <div className="actions footer">
+          <button type="submit" className="primary">
+            {m.filesOpenDownload}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+// Why a file is not opened: one over the limit with the limit, else as the server said. Its size is
+// not given, as rounded it can read the same as the limit.
+function OpenRefusal({ error }: { error: ApiError }) {
+  const { limit_kb: limit } = error.extra;
+  if (error.code !== "file_too_big_to_open" || typeof limit !== "number")
+    return <ProblemView error={error} />;
+  return (
+    <MessageBar kind="problem" role="alert">
+      <p>{m.filesOpenTooBig(formatBytes(limit * KB))}</p>
     </MessageBar>
   );
 }

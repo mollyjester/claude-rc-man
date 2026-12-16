@@ -22,6 +22,7 @@ import pytest
 import uvicorn
 from rcman import audit
 from rcman import runtime as rt
+from rcman.files_settings import DEFAULTS
 
 from tests.conftest import ALICE, as_user, changing, made_workspace
 from tests.hang_guard import HANG_GUARD
@@ -84,6 +85,13 @@ def files_of(made: dict) -> str:
 
 
 NAVIGATION = {**as_user(ALICE), "Sec-Fetch-Site": "same-origin"}
+SETTINGS = "/api/files/settings"
+
+
+def put_settings(client, **changed) -> None:
+    """The files settings saved: their defaults, with those ``changed``."""
+    sent = {**DEFAULTS.model_dump(), **changed}
+    assert client.put(SETTINGS, json=sent, headers=changing(ALICE)).status_code == 200
 
 
 def test_a_folder_is_streamed_as_a_zip_and_audited_once_before_the_first_byte(
@@ -178,7 +186,7 @@ def test_the_top_is_listed_folders_first_without_claude_home_and_containers(app,
     assert f'graphroot="{rt.VOLUME_MOUNT}/{rt.CONTAINERS}/storage"' in storage
 
 
-def test_a_file_downloads_as_it_is(app, client):
+def test_a_file_downloads_as_it_is(app, client, settings):
     made = made_workspace(client, ALICE, "alpha")
     Path(layout_of(app, made).work, "a b.txt").write_bytes(b"bytes")
     path = {"path": "work/a b.txt"}
@@ -187,6 +195,39 @@ def test_a_file_downloads_as_it_is(app, client):
     r = client.get(f"{files_of(made)}/download", params=path, headers=NAVIGATION)
     assert (r.status_code, r.content) == (200, b"bytes")
     assert r.headers["content-disposition"] == 'attachment; filename="a b.txt"'
+    r = client.get(f"{files_of(made)}/open", params=path, headers=NAVIGATION)
+    assert (r.status_code, r.content) == (200, b"bytes")
+    assert r.headers["content-type"] == "text/plain; charset=utf-8"
+    assert r.headers["content-disposition"] == 'attachment; filename="a b.txt"'
+    assert rows(settings, "workspace.files.download") == [("alpha/work/a b.txt", "ok")]
+    con = sqlite3.connect(settings.database)
+    try:
+        audited = con.execute("select count(*) from audit where action like '%files%'").fetchone()
+    finally:
+        con.close()
+    assert audited == (1,)  # the download's, and no row for the opening
+
+
+def test_text_over_the_limit_is_not_opened_and_an_image_of_any_size_is(app, client):
+    """What is an image is what its resolved name says: a link named as one to a text is text."""
+    made = made_workspace(client, ALICE, "alpha")
+    work = Path(layout_of(app, made).work)
+    for name in ("long.txt", "photo.PNG"):
+        (work / name).write_bytes(bytes(1001))
+    (work / "link.png").symlink_to("long.txt")
+    put_settings(client, open_text_limit_kb=1)
+
+    def opened(name: str):
+        params = {"path": f"work/{name}"}
+        return client.get(f"{files_of(made)}/open", params=params, headers=NAVIGATION)
+
+    for name in ("long.txt", "link.png"):
+        r = opened(name)
+        refused = (r.json()["code"], r.json()["size"], r.json()["limit_kb"])
+        assert (r.status_code, *refused) == (413, "file_too_big_to_open", 1001, 1)
+    r = opened("photo.PNG")
+    assert (r.status_code, r.content) == (200, bytes(1001))
+    assert r.headers["content-type"] == "image/png"
 
 
 def test_the_chosen_files_and_folders_are_deleted_and_audited(app, client, settings):
@@ -217,8 +258,7 @@ def test_several_chosen_entries_download_as_one_zip_once_looked_at_and_are_audit
     (work / "a.txt").write_bytes(b"a")
     (work / "second.txt").hardlink_to(work / "a.txt")
     (work / "left.txt").write_bytes(b"left")
-    limit = {"folder_download_limit_mb": 1}
-    assert client.put(SETTINGS, json=limit, headers=changing(ALICE)).status_code == 200
+    put_settings(client, folder_download_limit_mb=1)
     chosen = {"path": "work", "names": ["src", "a.txt", "second.txt"]}
     r = client.post(f"{files_of(made)}/download/check", json=chosen, headers=changing(ALICE))
     assert r.status_code == 200, r.text
@@ -292,9 +332,6 @@ def test_an_upload_of_a_hidden_name_at_the_top_is_refused(app, client):
     assert (volume / rt.CONFIG).is_dir()
 
 
-SETTINGS = "/api/files/settings"
-
-
 def test_a_folder_over_the_limit_is_refused_and_0_lets_it_through(app, client):
     made = made_workspace(client, ALICE, "alpha")
     big = Path(layout_of(app, made).work, "big")
@@ -302,14 +339,12 @@ def test_a_folder_over_the_limit_is_refused_and_0_lets_it_through(app, client):
     (big / "f").write_bytes(bytes(2 * 10**6))
     path = {"path": "work/big"}
     check, download = f"{files_of(made)}/download/check", f"{files_of(made)}/download"
-    limit = {"folder_download_limit_mb": 1}
-    assert client.put(SETTINGS, json=limit, headers=changing(ALICE)).status_code == 200
+    put_settings(client, folder_download_limit_mb=1)
     r = client.get(check, params=path, headers=as_user(ALICE))
     assert (r.status_code, r.json()["code"], r.json()["limit_mb"]) == (413, "folder_too_big", 1)
     assert r.json()["size"] >= 2 * 10**6
     assert client.get(download, params=path, headers=NAVIGATION).json()["code"] == "folder_too_big"
-    limit = {"folder_download_limit_mb": 0}
-    assert client.put(SETTINGS, json=limit, headers=changing(ALICE)).status_code == 200
+    put_settings(client, folder_download_limit_mb=0)
     r = client.get(check, params=path, headers=as_user(ALICE))
     assert r.json() == {"kind": "folder", "name": "big.zip", "size": None}
     r = client.get(download, params=path, headers=NAVIGATION)
@@ -318,13 +353,13 @@ def test_a_folder_over_the_limit_is_refused_and_0_lets_it_through(app, client):
 
 
 def test_the_files_settings_are_saved_read_back_and_audited(client, settings):
-    defaults = {"settings": {"folder_download_limit_mb": 0}}
+    defaults = {"settings": {"folder_download_limit_mb": 0, "open_text_limit_kb": 512}}
     assert client.get(SETTINGS, headers=as_user(ALICE)).json() == defaults
-    sent = {"folder_download_limit_mb": 500}
+    sent = {"folder_download_limit_mb": 500, "open_text_limit_kb": 1000}
     r = client.put(SETTINGS, json=sent, headers=changing(ALICE))
     assert (r.status_code, r.json()) == (200, {"settings": sent})
     assert client.get(SETTINGS, headers=as_user(ALICE)).json() == {"settings": sent}
-    assert rows(settings, "files.settings") == [('{"folder_download_limit_mb": 500}', "ok")]
+    assert rows(settings, "files.settings") == [(json.dumps(sent), "ok")]
 
 
 def uploading(layout) -> list[str]:

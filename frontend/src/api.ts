@@ -6,8 +6,9 @@ import { noteFailure, requeue, takeReports } from "./clientErrors";
 import { m } from "./messages";
 import { PROTOCOL } from "./terminalSocket";
 
-// The page's own codes: rcman was not reached, the sign-in has ended, or rcman
-// answered in a way the page does not understand.
+// The page's own codes: rcman was not reached, the sign-in has ended, rcman
+// answered in a way the page does not understand, or a file opened did not arrive whole.
+const CUT_SHORT = "cut_short";
 export const UNREACHABLE = "unreachable";
 export const SIGNED_OUT = "signed_out";
 // The problem rcman answers a request with no identity with (backend/rcman/identity.py).
@@ -81,13 +82,19 @@ export function problemFrom(data: unknown, status: number): ApiError {
 }
 
 // A request; a quiet one, reporting failures itself, neither notes a failure
-// nor sends the reports.
+// nor sends the reports. With `blob` a good answer is its bytes, a Blob of the answer's type, and
+// `signal` ends the request: that is no failure, and what it rejects with is the signal's reason.
 async function request<T>(
   method: string,
   path: string,
   body?: unknown,
   query?: Query,
-  { quiet = false, kept = [] }: { quiet?: boolean; kept?: readonly string[] } = {},
+  {
+    quiet = false,
+    kept = [],
+    blob = false,
+    signal,
+  }: { quiet?: boolean; kept?: readonly string[]; blob?: boolean; signal?: AbortSignal } = {},
 ): Promise<T> {
   const url = withQuery(path, query, kept);
   // Written before anything is sent: a body that cannot be written is the page's fault. A file
@@ -128,15 +135,22 @@ async function request<T>(
           ? {}
           : { "content-type": "application/json" },
       body: raw ? body : sent,
-      signal: abort.signal,
+      signal: signal ?? abort.signal,
     });
     if (response.type === "opaqueredirect") {
       note(SIGNED_OUT, undefined);
       throw new ApiError(0, SIGNED_OUT, m.signedOut);
     }
+    if (blob && response.ok) {
+      const bytes = await response.blob();
+      void sendReports();
+      return bytes as T;
+    }
     text = await response.text();
   } catch (cause) {
-    if (cause instanceof ApiError) throw cause;
+    if (cause instanceof ApiError || signal?.aborted) throw cause;
+    // an answer begun and cut: rcman, which cut it, logged why
+    if (blob && response?.ok) throw new ApiError(response.status, CUT_SHORT, m.filesOpenCut);
     note(UNREACHABLE, cause, response);
     throw new ApiError(response?.status ?? 0, UNREACHABLE, m.unreachable);
   } finally {
@@ -242,7 +256,8 @@ export const api = {
   openTerminal,
   // Files, at the base address of a workspace's or the shared space's (filesOf, SHARED_FILES): a
   // folder listed, a download looked at before it starts, of one path or of several entries of a
-  // folder, entries of a folder deleted, and a file uploaded into a folder, its body the file as
+  // folder, a file opened in the page, its bytes typed as the server judged them, until `signal`
+  // ends it, entries of a folder deleted, and a file uploaded into a folder, its body the file as
   // it is; with no progress, since only fetch can be told not to follow the sign-in's redirect.
   files: {
     list: <T>(base: string, path: string) =>
@@ -251,6 +266,18 @@ export const api = {
       request<T>("GET", `${base}/download/check`, undefined, { path }, { kept: FILES_PATH }),
     checkChosen: <T>(base: string, path: string, names: string[]) =>
       request<T>("POST", `${base}/download/check`, { path, names }),
+    open: (base: string, path: string, signal: AbortSignal) =>
+      request<Blob>(
+        "GET",
+        `${base}/open`,
+        undefined,
+        { path },
+        {
+          kept: FILES_PATH,
+          blob: true,
+          signal,
+        },
+      ),
     remove: <T>(base: string, path: string, names: string[]) =>
       request<T>("POST", `${base}/delete`, { path, names }),
     upload: <T>(base: string, path: string, file: File, overwrite: boolean) =>

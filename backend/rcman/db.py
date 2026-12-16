@@ -348,6 +348,12 @@ MIGRATIONS = [
     drop table workspaces;
     alter table workspaces_new rename to workspaces;
     """,
+    """
+    -- The largest file the Files tab opens as text (files_settings.py), in thousands of bytes,
+    -- which a row saved before it was there has as its default.
+    alter table files_settings add column open_text_limit_kb integer not null default 512
+        check (open_text_limit_kb > 0);
+    """,
 ]
 
 

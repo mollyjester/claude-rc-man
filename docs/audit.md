@@ -24,7 +24,14 @@ Before several files download together, the page sends a request of its own, to
 `POST /api/shared/files/download/check` for the shared space. It is not recorded, because
 it only checks whether what was chosen may be downloaded; the download itself is recorded.
 
-Nor are the requests a forwarded port's pages make of the app in the workspace, one by one:
+**Opening a file in a Files tab is not recorded, and what is opened reaches the person's
+computer.** So the following can leave a workspace or the shared space with no row here: a file
+within the [limit on text](service-settings.md#files), and an image of any size. What counts as an
+image is the file's name alone, so any file, whatever it holds, that someone renames or copies to a
+name ending as an image's does can leave so too, whole and whatever its size. Which names those are
+is in [Files](workspaces.md#files).
+
+Nor are the requests a forwarded port's pages make of the app in the workspace recorded one by one:
 plain proxied HTTP to a forwarded port is not recorded request by request, since it is the
 app's own traffic, as many requests as its pages make; who was let in to the port, and every
 WebSocket to it, are. Nor are the forwarding server's own answers that change nothing:
@@ -42,10 +49,10 @@ address, and its refusal of a request for what is no port's.
 | `workspace.start` | starts a stopped workspace | the workspace's name |
 | `workspace.pause` | pauses a workspace's container, freezing what runs in it; an administrator pausing another person's workspace is recorded as themselves | as for `workspace.stop` |
 | `workspace.resume` | resumes a paused workspace; an administrator resuming another person's workspace is recorded as themselves | as for `workspace.stop` |
-| `workspace.files.download` | downloads a file of a workspace's as it is, or a folder of a workspace's as a zip (see [Files](workspaces.md#files)); recorded once, as the download is let through or refused, so the row does not say every byte arrived | the workspace's name, a slash and the path; for several entries downloaded together, the workspace's name, the folder's path and their names as a JSON list (`alpha/work/docs: ["a.txt", "b"]`), the first `AUDITED_NAMES` (`backend/rcman/routers/files.py`) of them and how many more there were |
+| `workspace.files.download` | downloads a file of a workspace's as it is, or a folder of a workspace's as a zip (see [Files](workspaces.md#files)); recorded once, as the download is let through or refused, so the row does not say every byte arrived. A file opened in the page is not recorded | the workspace's name, a slash and the path; for several entries downloaded together, the workspace's name, the folder's path and their names as a JSON list (`alpha/work/docs: ["a.txt", "b"]`), the first `AUDITED_NAMES` (`backend/rcman/routers/files.py`) of them and how many more there were |
 | `workspace.files.upload` | uploads a file into a folder of a workspace's, or replaces a file there (see [Files](workspaces.md#files)); recorded once, as the upload is let through or refused, so the row does not say every byte arrived | the workspace's name, a slash and the file's path |
 | `workspace.files.delete` | deletes files and folders chosen in a folder of a workspace's, for good (see [Files](workspaces.md#files)); recorded once, as the delete is let through, before anything is deleted, or refused, so the row does not say everything went. What is deleted in a terminal, by Claude or by a program is not recorded | as for several entries downloaded together |
-| `shared.files.download` | downloads from the [shared space](workspaces.md#shared), as from a workspace | as for `workspace.files.download`, with `shared` for the workspace's name |
+| `shared.files.download` | downloads from the [shared space](workspaces.md#shared), as from a workspace; a file opened in the page is not recorded | as for `workspace.files.download`, with `shared` for the workspace's name |
 | `shared.files.upload` | uploads a file into the shared space, or replaces one there, as in a workspace | as for `workspace.files.upload`, with `shared` for the workspace's name |
 | `shared.files.delete` | deletes files and folders of the shared space, for everyone, as in a workspace; what is deleted in `/shared` from a workspace is not recorded | as for `workspace.files.delete`, with `shared` for the workspace's name |
 | `server.start` | starts a workspace's server | the workspace's name |

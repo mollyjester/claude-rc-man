@@ -1023,18 +1023,25 @@ def a_folder_streams_out_as_a_zip_with_links_kept_and_the_top_without_its_hidden
         assert not [n for n in top if n.split("/")[0] in layout.hidden], top
 
 
-def the_resolver_refuses_what_leaves_the_volume_or_enters_a_hidden_folder(runtime, spec):
+def the_resolver_refuses_escapes_and_hidden_folders_and_a_file_opens_only_by_its_ending(
+    runtime, spec
+):
     """The one resolver (``files.RESOLVE``), run through the channel on the runtime's own
     programs: a link that stays in the work folder resolves to its target; ``..`` into a hidden
     folder, a path in one, and links out to one and to the root are refused; a path whose last
-    part, or a part before it, is missing is not found, however its ``realpath`` treats each."""
+    part, or a part before it, is missing is not found, however its ``realpath`` treats each. A
+    file opened (``files.OPEN``) is sent whole by the ending of its name, and refused by another,
+    as one is whose path leads elsewhere than when it was judged."""
     with made(runtime, spec(24)) as name:
         layout = runtime.layout(name)
-        planted = runtime.exec(
-            name, _sh(layout, "mkdir src && ln -s ../claude out && ln -s / up && ln -s src in"),
-            cwd=layout.work,
-        )  # fmt: skip
+        plant = (
+            "mkdir src && ln -s ../claude out && ln -s / up && ln -s src in && "
+            "printf '\\211PNG' > photo.PNG"
+        )
+        planted = runtime.exec(name, _sh(layout, plant), cwd=layout.work)
         assert planted.code == 0, planted
+        photo = f"{rt.WORK}/photo.PNG"
+        assert _streamed(runtime, name, files.open_argv(layout, photo, ".PNG")) == b"\x89PNG"
         channel = runtime.channel(name)
         try:
             inside = channel.run(files.kind_argv(layout, f"{rt.WORK}/in"))
@@ -1045,6 +1052,7 @@ def the_resolver_refuses_what_leaves_the_volume_or_enters_a_hidden_folder(runtim
                 assert channel.run(files.kind_argv(layout, path)).code == files.REFUSED, path
             for path in (f"{rt.WORK}/nothing", f"{rt.WORK}/nothing/x"):
                 assert channel.run(files.kind_argv(layout, path)).code == files.NOT_FOUND, path
+            assert channel.run(files.open_argv(layout, photo, ".jpg")).code == files.REFUSED
         finally:
             channel.close()
 
@@ -1084,7 +1092,7 @@ CASES = [
     a_stream_passes_bytes_both_ways_as_they_come_and_its_process_ends_with_it,
     a_stop_ends_a_live_stream,
     a_folder_streams_out_as_a_zip_with_links_kept_and_the_top_without_its_hidden_folders,
-    the_resolver_refuses_what_leaves_the_volume_or_enters_a_hidden_folder,
+    the_resolver_refuses_escapes_and_hidden_folders_and_a_file_opens_only_by_its_ending,
 ]
 # The cases that run the canary's program in the runtime's own image, which therefore needs
 # python3, as the default workspace image has it.

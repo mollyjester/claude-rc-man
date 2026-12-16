@@ -2,6 +2,7 @@
 // jsdom has no canvas and no layout for xterm.js to draw in or measure. Each view made is
 // recorded with what was written to it, and a test types into it as a person would.
 import type { Size } from "../terminalSocket";
+import type { Contents } from "../terminalText";
 import type { TerminalTheme } from "../terminalTheme";
 import type { XtermView } from "../xtermView";
 
@@ -17,6 +18,8 @@ export class FakeView implements XtermView {
   // Whether the shell has asked for application cursor keys, as applicationCursorKeys() says;
   // false, as a shell starts, unless a test sets it.
   applicationCursor = false;
+  // What contents() gives: nothing, unless a test sets it.
+  shows: Contents = { text: "", screenOnly: false };
   disposed = false;
   private dataListeners: ((data: string) => void)[] = [];
 
@@ -48,6 +51,9 @@ export class FakeView implements XtermView {
   }
   applicationCursorKeys() {
     return this.applicationCursor;
+  }
+  contents() {
+    return this.shows;
   }
   reset() {
     this.resets += 1;

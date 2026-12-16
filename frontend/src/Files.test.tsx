@@ -84,6 +84,49 @@ test("Download asks first, then starts the browser's download", async () => {
   }
 });
 
+test("a file's name opens it as text", async () => {
+  const download = vi.spyOn(browser, "download").mockImplementation(() => {});
+  try {
+    const fake = filesApi({
+      [`GET ${FILES}/open`]: new Blob(["<b>not bold</b>\n"], { type: "text/plain;charset=utf-8" }),
+      [`GET ${FILES}/download/check`]: { kind: "file", name: "a.txt", size: 2048 },
+    });
+    const { list } = await filesOfWork();
+    const name = within(list).getByRole("button", { name: "a.txt" });
+    await userEvent.click(name);
+    const dialog = await screen.findByRole("dialog", { name: "a.txt" });
+    expect(await within(dialog).findByText("<b>not bold</b>")).toBeInTheDocument();
+    expect(fake.made("GET", `${FILES}/open`)[0].query.get("path")).toBe("work/a.txt");
+    await userEvent.click(within(dialog).getByRole("button", { name: m.filesOpenDownload }));
+    await waitFor(() =>
+      expect(download).toHaveBeenCalledWith(downloadUrl(FILES, { path: "work/a.txt" })),
+    );
+    expect(dialog).not.toBeInTheDocument();
+    expect(name).toHaveFocus();
+  } finally {
+    download.mockRestore();
+  }
+});
+
+test("an image opens as an image", async () => {
+  // jsdom has neither of these
+  const { createObjectURL, revokeObjectURL } = URL;
+  const revoked = vi.fn();
+  Object.assign(URL, { createObjectURL: () => "blob:planted", revokeObjectURL: revoked });
+  try {
+    filesApi({ [`GET ${FILES}/open`]: new Blob(["planted"], { type: "image/png" }) });
+    const { list } = await filesOfWork();
+    await userEvent.click(within(list).getByRole("button", { name: "a.txt" }));
+    const dialog = await screen.findByRole("dialog", { name: "a.txt" });
+    const image = await within(dialog).findByRole("img", { name: "a.txt" });
+    expect(image).toHaveAttribute("src", "blob:planted");
+    await userEvent.click(within(dialog).getByRole("button", { name: m.closeDialog }));
+    expect(revoked).toHaveBeenCalledExactlyOnceWith("blob:planted");
+  } finally {
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
+  }
+});
+
 test("a folder over the limit is refused beside its row, and nothing downloads", async () => {
   const download = vi.spyOn(browser, "download").mockImplementation(() => {});
   try {

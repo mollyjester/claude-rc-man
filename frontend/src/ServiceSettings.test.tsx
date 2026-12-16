@@ -53,7 +53,9 @@ function api(extra: Routes = {}) {
     "GET /api/microsoft/settings": { settings: MICROSOFT },
     "PUT /api/monitor/settings": (call) => ({ settings: call.body }),
     "PUT /api/forwarding/settings": (call) => ({ settings: call.body }),
-    "GET /api/files/settings": { settings: { folder_download_limit_mb: 0 } },
+    "GET /api/files/settings": {
+      settings: { folder_download_limit_mb: 0, open_text_limit_kb: 512 },
+    },
     "PUT /api/files/settings": (call) => ({ settings: call.body }),
     ...extra,
   });
@@ -189,7 +191,7 @@ test("Save sends the three forwarding settings, shows Saving… while it is out,
 
 // --- files ---
 
-test("Save sends the files limit as a whole number and says it was saved; the card is third, after Port forwarding", async () => {
+test("Save sends both files limits as whole numbers and says they were saved; the card is third, after Port forwarding", async () => {
   const fake = api();
   renderApp(PATH);
   const part = await card(m.filesTitle);
@@ -202,10 +204,15 @@ test("Save sends the files limit as a whole number and says it was saved; the ca
   expect(limit).toHaveAccessibleDescription(m.filesFolderLimitHelp);
   await userEvent.clear(limit);
   await userEvent.type(limit, "500");
+  const text = await field(card(m.filesTitle), m.filesTextLimit);
+  expect(text).toHaveValue("512");
+  await userEvent.clear(text);
+  await userEvent.type(text, "1000");
   await userEvent.click(within(part).getByRole("button", { name: m.filesSave }));
   await waitFor(() => expect(fake.made("PUT", "/api/files/settings")).toHaveLength(1));
   expect(fake.made("PUT", "/api/files/settings")[0].body).toEqual({
     folder_download_limit_mb: 500,
+    open_text_limit_kb: 1000,
   });
   await waitFor(() => expect(statusOf(part)).toHaveTextContent(m.filesSaved));
 });

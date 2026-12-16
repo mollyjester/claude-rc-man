@@ -1,13 +1,14 @@
 """A workspace's files, under ``/api/workspaces/{workspace}/files``: a folder listed, a download
-checked, a file or a folder downloaded (a folder as a zip), entries chosen of a folder downloaded
-as one zip or deleted, and a file uploaded into a folder. The shared space's routes
-(routers/shared.py) are the same functions over another place (transfers.py ``Place``). Every path
-is resolved in the place by files.py's one resolver before anything else, and a transfer is
-streamed through it (transfers.py), never held whole here.
+checked, a file or a folder downloaded (a folder as a zip), a file opened in the page, entries
+chosen of a folder downloaded as one zip or deleted, and a file uploaded into a folder. The
+shared space's routes (routers/shared.py) are the same functions over another place (transfers.py
+``Place``). Every path is resolved in the place by files.py's one resolver before anything else,
+and a transfer is streamed through it (transfers.py), never held whole here.
 
 A download, an upload and a delete are each recorded once, as they are let through, before their
 first byte or before anything is deleted (``scope="function"``): the row says it was let through,
-or why it was refused, not that every byte arrived or that everything went.
+or why it was refused, not that every byte arrived or that everything went. A file opened in the
+page is not recorded, which what that route can send bounds (``opened``).
 """
 
 from __future__ import annotations
@@ -261,10 +262,14 @@ async def _ended(transfers: Transfers, place: Place, stream: Stream, admitted) -
                 admitted.__exit__(None, None, None)
 
 
-async def _streamed(transfers: Transfers, place: Place, person: int, argv: list[str]):
-    """The body of a download: what ``argv`` writes, streamed. Its place is taken and its
-    stream started only as the body starts, so an answer dropped before it holds nothing; one
-    that cannot end whole is cut (TransferCut)."""
+async def _streamed(
+    transfers: Transfers, place: Place, person: int, argv: list[str], limit: int | None = None
+):
+    """The body of a download, or of a file opened: what ``argv`` writes, streamed. Its place is
+    taken and its stream started only as the body starts, so an answer dropped before it holds
+    nothing; one that cannot end whole is cut (TransferCut), and so is one with a ``limit``, in
+    bytes, before the bytes that would go past it."""
+    sent = 0
     with anyio.CancelScope(shield=True):  # what is taken here is always handed to the finally
         try:
             stream, admitted = await _started(transfers, place, person, argv)
@@ -273,6 +278,9 @@ async def _streamed(transfers: Transfers, place: Place, person: int, argv: list[
             raise TransferCut from None
     try:
         while chunk := await in_thread(stream.read, CHUNK_BYTES, TRANSFER_IDLE_SECONDS):
+            sent += len(chunk)
+            if limit is not None and sent > limit:
+                raise StreamFailed("it grew past the largest file opened as text")
             yield chunk
         code = await in_thread(stream.wait, TRANSFER_IDLE_SECONDS)
         if code != 0:
@@ -371,6 +379,34 @@ async def downloaded(
     transfers.room(person)
     headers = {"Content-Disposition": disposition(name), "Cache-Control": "no-store"}
     body = _streamed(transfers, place, person, argv)
+    return TransferResponse(body, media_type=media, headers=headers)
+
+
+async def opened(request: Request, place: Place, person: int, path: str) -> TransferResponse:
+    """The answer of a file opened in the page, which no audit row says: so it is an image, by
+    the name ``path`` resolved to, or text within the limit, and nothing else can be sent.
+    Refused unless the browser says rcman's own pages ask, as a download is."""
+    if request.headers.get("sec-fetch-site") != "same-origin":
+        raise Problem("origin_refused")
+    kind = await anyio.to_thread.run_sync(_kind, place, path)
+    if kind.kind != "file":
+        raise Problem("not_openable")
+    image = kind.image()
+    if image is not None:
+        (ending, media), limit = image, None
+    else:
+        settings = request.app.state.files_settings.settings()
+        ending, media, limit = "", files.TEXT_TYPE, settings.open_text_limit_bytes
+        if kind.size is None or kind.size > limit:
+            raise Problem(
+                "file_too_big_to_open", size=kind.size, limit_kb=settings.open_text_limit_kb
+            )
+    transfers = request.app.state.transfers
+    transfers.room(person)
+    name = kind.download_name(place.layout)
+    headers = {"Content-Disposition": disposition(name), "Cache-Control": "no-store"}
+    argv = files.open_argv(place.layout, path, ending)
+    body = _streamed(transfers, place, person, argv, limit)
     return TransferResponse(body, media_type=media, headers=headers)
 
 
@@ -547,6 +583,23 @@ async def download(
     comes from rcman's own pages (``Sec-Fetch-Site: same-origin``)."""
     place = await anyio.to_thread.run_sync(_place, request, record.identity.person, workspace)
     return await downloaded(request, record, place, path, selection)
+
+
+@router.get("/open", response_class=TransferResponse)
+async def open_file(
+    request: Request,
+    workspace: WorkspaceId,
+    path: FilesPath,
+    identity: Identity = Depends(current_user),
+) -> TransferResponse:
+    """The file ``path`` for the page to show, streamed: as an image where the name it resolves to
+    ends as one's (``files.IMAGE_TYPES``), whatever its size, and as plain text otherwise, within
+    the limit of the files settings (``file_too_big_to_open``, with its ``size`` and
+    ``limit_kb``). Not recorded. Refused unless the browser says rcman's own pages ask
+    (``Sec-Fetch-Site: same-origin``), and sent as an attachment, so that its address shows
+    nothing."""
+    place = await anyio.to_thread.run_sync(_place, request, identity.person, workspace)
+    return await opened(request, place, identity.person, path)
 
 
 @router.put("")

@@ -217,6 +217,29 @@ shell can complete what you type; no key moves out of it: click outside the
 terminal to move out of it. Its colours follow the light or dark setting of your
 system, as the rest of the page does.
 
+Scroll the terminal with the mouse wheel, its scrollbar or, on a touch screen, a
+finger dragged up or down over it:
+
+- In the shell you move through what it printed since the tab connected, or last
+  reconnected. The terminal keeps a limited number of lines, and the oldest go
+  first.
+- In a program that fills the screen, as `less` and `vim` do, or that asked for
+  the mouse, each line you drag is one step of the mouse wheel where your finger
+  is, and the program decides what moves. Once the terminal is closed, a finger
+  moves through the earlier output only, if there is any.
+- A finger scrolls the page instead when the terminal has no earlier output, or
+  when you drag up and its newest line already shows. Dragging down over a
+  terminal that has earlier output never moves the page, even at the oldest
+  line, so that it cannot reload the page and end your shell.
+
+The button of two sheets in the bar, **Copy terminal contents**, copies all the
+terminal holds to your clipboard: its earlier output and its screen, or the screen
+alone in a program that fills it. A line too long for the screen is copied as
+one line, and spaces at the ends of lines and blank lines at the end are left out.
+The bar then says for a moment how many lines were copied, that there is nothing to
+copy, or that your browser did not allow it. The button stays once the terminal is
+closed, until you press **Reconnect**, which clears the terminal.
+
 For the keys a phone's or a tablet's keyboard lacks, the keyboard button at the
 right of the bar, **Special keys**, shown while the terminal is connected, opens
 a panel over the top of the terminal:
@@ -389,11 +412,12 @@ for the machine, is in [Forwarded ports](devcontainer.md#forwarded-ports).
 The **Files** tab reaches two places, which the switch at its head chooses between: **This
 workspace**, the workspace's own files, everything its volume keeps, which outlives a rebuild; and
 [**Shared**](#shared), the space everyone shares. In both you download files, upload files and
-delete them. Nothing is opened, renamed or edited there; the terminal and Claude do that.
+delete them, and look at images and text. Nothing is renamed or edited there; the terminal and
+Claude do that.
 
 The tab shows one folder at a time. Its path leads from **rcman**, the top of the workspace's
-files, or from **Shared**, each part a link back up; a folder's name opens it, and the folder shown
-is part of the page's address. Each row gives the size of a file and how long ago it changed, and
+files, or from **Shared**, each part a link back up; a folder's name opens it, a file's name shows
+the file over the page, and the folder shown is part of the page's address. Each row gives the size of a file and how long ago it changed, and
 its download button, named after it. The buttons at the path's side are **Refresh files**,
 **Download**, **Upload** and, apart from them and red, **Delete**. Download and Delete act on the
 entries whose checkboxes are ticked (**Select all** ticks every one listed) and say on what when
@@ -416,6 +440,14 @@ of its own files; **Shared** works all the while, whether or not the workspace h
 - Hidden is not secret from you. The hidden folders are your own: the terminal and Claude
   reach them, and a hard link you make to a file in one downloads that file's bytes. They are
   hidden so that rcman's own files are not taken or changed by mistake.
+- Opening a file. What is shown is decided by its name: one ending in `.png`, `.jpg`, `.jpeg` or
+  `.webp`, in any case, is shown as an image, whatever its size, and any other as text, up to the
+  [limit on text](service-settings.md#files) an administrator set; a larger one is not
+  shown, and the tab gives the limit. A link is judged by the name of the file it leads to. Web pages and
+  SVG drawings are shown as their source, never run or drawn. Text is read as UTF-8, so a file in
+  another encoding, or one that is no text, looks garbled. An image is held in your browser's memory
+  while it is open: a very large one may be more than a phone can hold. **Download** under what is
+  shown closes it and downloads the file.
 - Downloading. A file downloads as it is, a folder as a zip of its name, with its links kept
   as links and never followed. Several entries ticked download together as one zip, named after the
   folder they are in (`docs-selection.zip`), which unzips to the entries themselves; a link among
@@ -442,14 +474,14 @@ of its own files; **Shared** works all the while, whether or not the workspace h
 - Names. A file or folder whose name holds a line break or is not UTF-8 is listed, but can be neither
   downloaded nor deleted by itself here: use the terminal, or take the folder it is in.
 - Limits. Each person, and everyone together, may have only a few downloads, uploads and deletes under
-  way at once (`TRANSFERS_PER_PERSON` and `TRANSFERS_IN_ALL` in `backend/rcman/transfers.py`), and
-  a download or an upload that moves nothing for `TRANSFER_IDLE_SECONDS` there is ended.
+  way at once (`TRANSFERS_PER_PERSON` and `TRANSFERS_IN_ALL` in `backend/rcman/transfers.py`), a file
+  being opened among them until it has loaded, and one that moves nothing for `TRANSFER_IDLE_SECONDS` there is ended.
 - Stopping. A Stop, a Pause, a Rebuild or a deletion ends the workspace's downloads, uploads and
-  deletes first: a download under way fails in the browser, an upload under way is refused, its
+  deletes first: a download under way fails in the browser, as a file still opening does, an upload under way is refused, its
   unfinished file removed, and a delete under way stops where it is. Those in **Shared** go on.
 
 Every download, upload and delete made here is recorded in the [audit trail](audit.md), as it is let
-through or refused.
+through or refused. Opening a file is not.
 
 ## Shared
 

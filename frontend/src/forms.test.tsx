@@ -166,7 +166,10 @@ function api() {
     "GET /api/forwarding/settings": {
       settings: { enabled: false, idle_minutes: 5, absolute_hours: 12 },
     },
-    "GET /api/files/settings": { settings: { folder_download_limit_mb: 0 } },
+    "GET /api/files/settings": {
+      settings: { folder_download_limit_mb: 0, open_text_limit_kb: 512 },
+    },
+    "GET /api/workspaces/1/files/open": new Blob(["planted"], { type: "text/plain" }),
     "GET /api/workspaces/1/files": {
       path: "",
       entries: [
@@ -426,6 +429,14 @@ const CHOICES: [string, Where, () => Promise<void>][] = [
       await userEvent.click(await screen.findByRole("checkbox", { name: "a.txt" }));
       await userEvent.click(screen.getByRole("button", { name: m.filesDeleteNamed("a.txt") }));
       await screen.findByRole("dialog", { name: m.filesDeleteTitle("a.txt") });
+    },
+  ],
+  [
+    "opening a file",
+    "/?workspace=1&tab=files",
+    async () => {
+      await userEvent.click(await screen.findByRole("button", { name: "a.txt" }));
+      await within(await screen.findByRole("dialog", { name: "a.txt" })).findByText("planted");
     },
   ],
 ];

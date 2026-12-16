@@ -1547,7 +1547,8 @@ ul.entries[aria-busy="true"] {
   flex: none;
   color: var(--muted);
 }
-/* the name and what is said of it, the whole of which opens a folder: its link's box covers it */
+/* the name and what is said of it, the whole of which opens a folder or a file: the box of its
+   link or button covers it */
 .entry-main {
   position: relative;
   display: flex;
@@ -1566,10 +1567,39 @@ a.entry-name {
   color: var(--fg);
   text-decoration: none;
 }
-a.entry-name::after {
+/* a file's name, a button that looks as a folder's link does, wraps as it does and is pressed
+   anywhere on the row as it is: its box over the row, not its own height, is a finger's */
+button.entry-name {
+  justify-content: flex-start;
+  min-height: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--fg);
+  font-weight: normal;
+  text-align: left;
+  white-space: normal;
+}
+a.entry-name::after,
+button.entry-name::after {
   content: "";
   position: absolute;
   inset: 0;
+}
+/* a file opened over the page (OpenDialog in src/Files.tsx): text as it is written, its lines
+   wrapped wherever they must be, or an image no wider than the dialog */
+.opened-text {
+  margin: 0;
+  font-size: var(--text-small);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+.opened-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
 }
 .entry-meta {
   display: flex;
@@ -3107,7 +3137,9 @@ td.result-failed {
   a.repo-link:hover,
   nav.crumbs a:hover,
   .files a.file-name:hover,
-  a.entry-name:hover {
+  a.entry-name:hover,
+  button.entry-name:hover {
+    background: none;
     color: var(--accent-text);
     text-decoration: underline;
   }
