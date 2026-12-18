@@ -316,7 +316,7 @@ back by `read_status`, which takes only a JSON object with exactly `FIELDS`:
   rcman fetches a rolled-out version with too; `current`, set to it in one step
   (afterwards rcman switches it to the version an administrator approves); and `bin/claude`
   leading to `current`. Where there is a `current`, a later run or an upgrade, no version is
-  installed; if rcman cannot work with the newest release, an administrator rolls out an older one on the Claude Code versions page.
+  installed; if rcman cannot work with the newest release, an administrator rolls out an older one on the Claude versions page.
   The store is rcman's and readable by every workspace: rcman makes all of it, root only
   fetching and checking the program in a folder of its own. `CLAUDE_DOWNLOAD` is written to the app's environment as
   `RCMAN_CLAUDE_DOWNLOAD`. How rcman changes the store is

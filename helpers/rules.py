@@ -243,6 +243,16 @@ PIDS = Rule(
     f"{MAX_LIMIT_DIGITS} digits, in which threads count as processes, and be at least "
     f"{MIN_PIDS}.",
 )
+# How fast an administrator lets a workspace run (backend/rcman/limits.py): the part of its CPU
+# limit its slice is given, 1 for all of it. Only a slow-down: never more than 1. As for the
+# limits, the rule takes the shape and limits.py refuses what is below the minimum.
+MAX_SPEED_DECIMALS = 2
+_MIN_SPEED = f"{10**-MAX_SPEED_DECIMALS:.{MAX_SPEED_DECIMALS}f}"
+SPEED = Rule(
+    re.compile(rf"0(?:\.[0-9]{{1,{MAX_SPEED_DECIMALS}}})?|1(?:\.0{{1,{MAX_SPEED_DECIMALS}}})?"),
+    f"Speed must be a number from {_MIN_SPEED} to 1, with at most {MAX_SPEED_DECIMALS} "
+    "decimals: the part of its CPU the workspace is given, 1 for all of it.",
+)
 # An ID of Microsoft Entra's (an application's or a directory's), as its portal shows it: 32
 # hexadecimal digits in five groups, in either case. ASCII only, as every engine reads it alike.
 GUID = Rule(

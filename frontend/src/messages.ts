@@ -32,10 +32,10 @@ export const m = {
   // The sidebar's name, and the button that opens it as a drawer on a phone.
   navMain: "Pages",
   navMenu: "Menu",
-  navUsers: "People",
+  navUsers: "Users",
   navAudit: "Audit trail",
-  navEveryone: "Everyone's workspaces",
-  navVersions: "Claude Code versions",
+  navEveryone: "All workspaces",
+  navVersions: "Claude versions",
   navMonitor: "Monitor",
   // The Upgrade rcman page's name in the sidebar, a noun as its neighbours' are; not "rcman"
   // alone, which is the top bar's link home.
@@ -76,7 +76,6 @@ export const m = {
     failed: "Failed",
     deleting: "Being deleted",
     halted: "Stopped",
-    paused: "Paused",
   } as Record<string, string>,
   // Beside New workspace while rcman is being upgraded, which makes none meanwhile.
   workspacesUpgrading:
@@ -120,55 +119,35 @@ export const m = {
   workspaceDeleted: (name: string) => `${name} was deleted.`,
   start: "Start",
 
-  // Stopping a workspace, from its Container card or, for an administrator, from Everyone's
-  // workspaces, and starting it again.
+  // Stopping a workspace, from its Container card or, for an administrator, from All workspaces,
+  // and starting it again.
   stopWorkspace: "Stop workspace",
   stopWorkspaceBusy: "Stopping…",
   startWorkspace: "Start workspace",
   startWorkspaceBusy: "Starting…",
-  // Pausing a workspace, which freezes everything in it where it is, and resuming it; not a
-  // server's Resume (`resume`), which starts a stopped server again.
-  pauseWorkspace: "Pause workspace",
-  pauseWorkspaceBusy: "Pausing…",
-  resumeWorkspace: "Resume workspace",
-  resumeWorkspaceBusy: "Resuming…",
   workspaceHalted: "This workspace is stopped, and its files are kept. Start it to use it again.",
   workspaceStarting:
     "This workspace is starting. Its server starts again once it is up, if it was running.",
-  workspacePaused:
-    "This workspace is paused: everything in it is frozen where it was. Resume it to carry on.",
-  workspacePausing: "This workspace is being paused. Its terminal and ports are closed first.",
-  // A paused workspace while a Stop of it is under way.
-  workspaceStopping: "This workspace is being stopped.",
-  // Why a paused workspace offers no Resume workspace now.
-  resumeNotNow:
-    "This workspace cannot be resumed just now. Resume workspace is offered here once it can be.",
   // Each area of a workspace's panel while the workspace is stopped, being started or being
-  // stopped, paused or being paused, by the code the listing gives for its server.
+  // stopped, by the code the listing gives for its server.
   serverPower: {
     workspace_stopped:
       "The workspace is stopped, so its server is not running. A server that was running starts again when the workspace is started.",
     workspace_starting: "The workspace is starting. Its server is shown once it is up.",
     workspace_stopping: "The workspace is being stopped, and its server with it.",
-    workspace_paused:
-      "The workspace is paused, so its server is frozen and takes no work. Resume the workspace to carry on where it was.",
-    workspace_pausing: "The workspace is being paused, and its server with it.",
   } as Record<string, string>,
   portsPower: {
     workspace_stopped: "The workspace is stopped. Its ports open again once it is started.",
     workspace_starting: "The workspace is starting. Its ports open once it is up.",
     workspace_stopping: "The workspace is being stopped, which closes its ports.",
-    workspace_paused: "The workspace is paused. Its ports open again once it is resumed.",
-    workspace_pausing: "The workspace is being paused, which closes its ports.",
   } as Record<string, string>,
   terminalPower: {
     workspace_stopped: "The workspace is stopped, so it has no terminal. Start it to open one.",
     workspace_starting: "The workspace is starting. Its terminal opens once it is up.",
-    workspace_paused: "The workspace is paused, so it has no terminal. Resume it to open one.",
     workspace_stopping: "The workspace is being stopped, so it has no terminal.",
   } as Record<string, string>,
-  // A workspace's pill while it is being stopped, started or paused, in its own state's place.
-  workspacePower: { stopping: "Stopping", starting: "Starting", pausing: "Pausing" },
+  // A workspace's pill while it is being stopped or started, in its own state's place.
+  workspacePower: { stopping: "Stopping", starting: "Starting" },
   // Why a stopped workspace offers no Start workspace now.
   startUpgrading:
     "rcman is being upgraded, so this workspace can be started once the upgrade is done.",
@@ -285,9 +264,6 @@ export const m = {
       "The workspace is stopped, so its files cannot be reached. Start it to see them.",
     workspace_starting: "The workspace is starting. Its files show once it is up.",
     workspace_stopping: "The workspace is being stopped, so its files cannot be reached.",
-    workspace_paused:
-      "The workspace is paused, so its files cannot be reached. Resume it to see them.",
-    workspace_pausing: "The workspace is being paused, so its files cannot be reached.",
     workspace_rebuilding:
       "The workspace's container is being made again. Its files show once it is up.",
   } as Record<string, string>,
@@ -311,8 +287,6 @@ export const m = {
       "The workspace is being rebuilt, which closed the terminal. Reconnect once the rebuild is done.",
     workspace_stopped:
       "The workspace was stopped, which closed the terminal. Start it to reconnect.",
-    workspace_paused:
-      "The workspace was paused, which closed the terminal. Resume it to open one again.",
     signed_out: "You signed out of rcman, which closed the terminal.",
     not_allowed: "You are no longer allowed into rcman, which closed the terminal.",
     service_closing: "rcman is restarting, which closed the terminal.",
@@ -520,7 +494,7 @@ export const m = {
     "git and gh in your workspaces, and in your Claude sessions, can no longer use it, from the next git or gh command on. It still works on GitHub until you revoke it there.",
   githubTokenRemoveConfirm: "Remove",
 
-  usersTitle: "People",
+  usersTitle: "Users",
   usersEmail: "Email address",
   usersRole: "Role",
   usersWorkspaces: "Workspaces",
@@ -588,8 +562,6 @@ export const m = {
     "workspace.rebuild": "Asked for a workspace to be rebuilt",
     "workspace.stop": "Stopped a workspace",
     "workspace.start": "Started a workspace",
-    "workspace.pause": "Paused a workspace",
-    "workspace.resume": "Resumed a workspace",
     "workspace.files.download": "Downloaded from a workspace",
     "workspace.files.upload": "Uploaded to a workspace",
     "workspace.files.delete": "Deleted files of a workspace",
@@ -607,6 +579,7 @@ export const m = {
     "person.delete": "Removed a person",
     "person.limits": "Set a person's limits",
     "workspace.limits": "Set a workspace's limits",
+    "workspace.speed": "Set a workspace's speed",
     "git.stage": "Staged files",
     "git.unstage": "Unstaged files",
     "git.commit": "Committed",
@@ -651,7 +624,6 @@ export const m = {
     workspace_gone: "Its workspace was deleted or is no longer ready",
     workspace_rebuilding: "Its workspace was being rebuilt",
     workspace_stopped: "Its workspace was stopped",
-    workspace_paused: "Its workspace was paused",
     signed_out: "Signed out of rcman",
     service_closing: "rcman stopped",
     forwarding_off: "Port forwarding was turned off",
@@ -663,12 +635,22 @@ export const m = {
   attentionUnrecognised: (servers: string[]) =>
     `Servers on a screen rcman does not recognise: ${servers.join(", ")}.`,
 
-  everyoneTitle: "Everyone's workspaces",
+  everyoneTitle: "All workspaces",
   everyoneIntro:
-    "Each person's workspaces and their servers. You can pause, resume or stop a person's workspace; only the person it belongs to can start it again or act on it otherwise.",
+    "Every person's workspaces and their servers. You can stop a workspace, or slow it down by setting its speed below 1; only the person it belongs to can start it again or act on it otherwise.",
   everyoneNone: "No workspaces.",
   everyoneWorkspace: "Workspace",
   everyoneNoServer: "No server",
+  everyoneClaudeVersion: "Claude version",
+
+  // A workspace's speed, set by an administrator on All workspaces and on Monitor: the part of
+  // the CPU it may use that it is given, 1 being all of it.
+  speed: "Speed",
+  speedOf: (workspace: string) => `Speed of ${workspace}`,
+  speedSetOf: (workspace: string) => `Set speed of ${workspace}`,
+  // What came of it, with the CPU its slice is given in cores, as the server answered.
+  speedSet: (workspace: string, speed: string, cpu: string) =>
+    `${workspace} ${speed === "1" ? "runs at full speed again" : `slowed to ${speed}×`}, at most ${cpu} ${cpu === "1" ? "core" : "cores"}.`,
 
   // The Upgrade rcman page, for administrators: its heading, its button and its dialog are all
   // the same words; its name in the sidebar is navRcman.
@@ -715,7 +697,7 @@ export const m = {
     "rcman was not rolled back. To go back to the release before, roll back from a shell, as the installation guide says in",
   upgradeRollBackLink: "Upgrading and rolling back",
 
-  versionsTitle: "Claude Code versions",
+  versionsTitle: "Claude versions",
   versionsIntro:
     "Every workspace runs Claude Code from the versions installed here. A server keeps the version it started with until its owner stops it and starts it again.",
   versionsFactsTitle: "Versions",
@@ -961,7 +943,7 @@ export const m = {
     `${chart}, ${span}: lowest ${low}, highest ${high}, latest ${latest}`,
   monitorHistoryNone: "Nothing was collected in this span.",
   monitorHost: "Host",
-  monitorPeople: "People",
+  monitorPeople: "Users",
   monitorContainers: "Containers",
   monitorStorage: "Storage",
   // The parts of rcman's own use of the disk, and their total.

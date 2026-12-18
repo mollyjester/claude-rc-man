@@ -21,7 +21,6 @@ export const PROTOCOL = {
     "workspace_gone",
     "workspace_rebuilding",
     "workspace_stopped",
-    "workspace_paused",
     "signed_out",
     "not_allowed",
     "service_closing",

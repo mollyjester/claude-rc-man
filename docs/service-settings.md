@@ -15,8 +15,8 @@ and apply at once, for every administrator.
 ## Monitoring
 
 How often the two rounds of the [Monitor](monitor.md) page run, in **Usage interval
-(seconds)** and **Disk interval (seconds)**, and which of **Host**, **People**,
-**Containers** and **Storage** are collected. The disk round runs only while **People**,
+(seconds)** and **Disk interval (seconds)**, and which of **Host**, **Users**,
+**Containers** and **Storage** are collected. The disk round runs only while **Users**,
 **Containers** or **Storage** is collected. A save applies at once: a scope switched off is hidden
 on the Monitor page at once, and a new interval counts from that round's last run, so a
 round whose new interval has passed already runs at once. Switching a scope off and on
@@ -69,7 +69,7 @@ Both are whole numbers. The defaults, and the smallest and largest values each t
 Whether people may sign in to rcman with their Microsoft work account as well as with Google.
 Google sign-in is always on. Microsoft sign-in lets in only the members of one Microsoft Entra
 tenant: an account of another tenant, and a guest account of this one, is refused. A person
-signs in with the address rcman lists them by (see [People](users.md)): a Microsoft account is
+signs in with the address rcman lists them by (see [Adding and removing people](users.md)): a Microsoft account is
 matched by its user principal name (UPN), never by the email address set on it.
 
 The card follows the setup of an app registration in Microsoft Entra:

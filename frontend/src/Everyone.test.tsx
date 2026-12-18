@@ -19,32 +19,36 @@ const workspace = (id: number, name: string, extra: Record<string, unknown> = {}
   server: null,
   server_error: null,
   claude_version: null,
+  stoppable: false,
+  stopping: false,
+  speed: "1",
+  cpu: "8",
   ...extra,
 });
 
 const PEOPLE = {
   people: [
     {
+      id: 1,
       email: "alice@example.com",
       workspaces: [
-        workspace(1, "alpha", {
-          server: server("ready", "alpha-quiet-otter"),
-          claude_version: "2.1.0",
-          stoppable: true,
-          pausable: true,
-        }),
-        workspace(2, "beta", { server: server("stopped") }),
-        workspace(3, "gamma", { device: "planted-device-g" }),
-        workspace(4, "delta", { state: "creating" }),
         workspace(5, "epsilon", {
           server_error: {
             code: "workspace_failed",
             title: "planted: the server could not be read",
           },
         }),
+        workspace(1, "alpha", {
+          server: server("ready", "alpha-quiet-otter"),
+          claude_version: "2.1.0",
+          stoppable: true,
+        }),
+        workspace(2, "beta", { server: server("stopped"), speed: "0.5", cpu: "4" }),
+        workspace(4, "delta", { state: "creating" }),
       ],
     },
-    { email: "bob@example.com", workspaces: [] },
+    { id: 2, email: "bob@example.com", workspaces: [] },
+    { id: 3, email: "carol@example.com", workspaces: [workspace(6, "aardvark")] },
   ],
 };
 
@@ -56,79 +60,74 @@ function api() {
   });
 }
 
-const person = (email: string) => screen.findByRole("region", { name: email });
+const grid = async () => {
+  await screen.findByRole("cell", { name: "alpha" });
+  return screen.getByRole("table");
+};
+// A workspace's row, by its name.
+const row = (name: string) => screen.getByRole("row", { name: new RegExp(`^${name} `) });
+const cells = (name: string) =>
+  within(row(name))
+    .getAllByRole("cell")
+    .map((cell) => cell.textContent);
 
-// A workspace's row in a person's card, by its name.
-function row(card: HTMLElement, name: string): HTMLElement {
-  const found = within(card)
-    .getAllByRole("listitem")
-    .filter((item) => item.querySelector(".ws-name")?.textContent === name);
-  expect(found).toHaveLength(1);
-  return found[0];
-}
-
-test("each person's workspaces are listed with their state and session", async () => {
+test("every workspace is a row of the grid, by owner then name, with its owner, device, state, session, version and speed; a person with none is not listed", async () => {
   api();
   renderApp("/admin/workspaces");
-  const alice = await person("alice@example.com");
-  const alpha = row(alice, "alpha");
-  expect(within(alpha).getByText(m.states.ready)).toBeInTheDocument();
-  expect(within(alpha).getByText("alpha-quiet-otter")).toBeInTheDocument();
-  expect(within(row(alice, "beta")).getByText(m.states.stopped)).toBeInTheDocument();
-  expect(within(row(alice, "delta")).getByText(m.workspaceStates.creating)).toBeInTheDocument();
-  const bob = await person("bob@example.com");
-  expect(within(bob).getByText(m.everyoneNone)).toBeInTheDocument();
-  expect(within(bob).queryAllByRole("listitem")).toEqual([]);
+  const table = await grid();
+  const names = within(table)
+    .getAllByRole("row")
+    .slice(1)
+    .map((r) => within(r).getAllByRole("cell")[0].textContent);
+  expect(names).toEqual(["alpha", "beta", "delta", "epsilon", "aardvark"]);
+  expect(within(table).queryByText("bob@example.com")).toBeNull();
+  expect(cells("alpha").slice(0, 6)).toEqual([
+    "alpha",
+    "alice@example.com",
+    "rcman-ws-1",
+    m.states.ready,
+    "alpha-quiet-otter",
+    "2.1.0",
+  ]);
+  expect(within(row("beta")).getByRole("textbox", { name: m.speedOf("beta") })).toHaveValue("0.5");
+  expect(within(row("delta")).getByText(m.workspaceStates.creating)).toBeInTheDocument();
+  expect(within(row("epsilon")).getByRole("alert")).toHaveTextContent(
+    "planted: the server could not be read",
+  );
 });
 
-test("an administrator's actions are Pause and Stop, on a workspace that may be paused and stopped; a paused one is resumed", async () => {
+test("an administrator stops a workspace from its row, focus going to its name, and sets its speed, which the page's status line says", async () => {
   const fake = api();
-  const alpha = PEOPLE.people[0].workspaces[0];
-  // alpha as the answer to an action gives it, and as everyone is read again after it
-  const becomes = (changed: Record<string, unknown>) => () => {
-    const shown = { ...alpha, ...changed };
-    const [alice, ...others] = PEOPLE.people;
-    const theirs = [shown, ...alice.workspaces.slice(1)];
+  const [alice, ...others] = PEOPLE.people;
+  const alpha = alice.workspaces[1];
+  const halted = { ...alpha, state: "halted", stoppable: false, server: null };
+  fake.routes["POST /api/workspaces/1/stop"] = () => {
     fake.routes["GET /api/servers/everyone"] = {
-      people: [{ ...alice, workspaces: theirs }, ...others],
+      people: [
+        { ...alice, workspaces: alice.workspaces.map((w) => (w.id === 1 ? halted : w)) },
+        ...others,
+      ],
     };
-    return { workspace: shown };
+    return { workspace: halted };
   };
-  const paused = { state: "paused", pausable: false, resumable: true, server: null };
-  const halted = { state: "halted", stoppable: false, pausable: false, server: null };
-  fake.routes["POST /api/workspaces/1/pause"] = becomes(paused);
-  fake.routes["POST /api/workspaces/1/resume"] = becomes({});
-  fake.routes["POST /api/workspaces/1/stop"] = becomes(halted);
+  fake.routes["PUT /api/people/1/workspaces/1/speed"] = { speed: "0.5", cpu: "0.75" };
   renderApp("/admin/workspaces");
-  const main = (await screen.findByRole("heading", { name: m.everyoneTitle })).closest("main")!;
-  const alice = await person("alice@example.com");
-  expect(within(main).getAllByRole("listitem").length).toBeGreaterThan(1); // positive control
-  expect(within(main).queryAllByRole("link")).toEqual([]);
-  // alpha alone may be paused and stopped, and nothing else is offered
-  const names = () =>
-    within(main)
-      .getAllByRole("button")
-      .map((b) => b.textContent);
-  expect(names()).toEqual([m.pauseWorkspace, m.stopWorkspace]);
+  await grid();
 
-  await userEvent.click(
-    within(row(alice, "alpha")).getByRole("button", { name: m.pauseWorkspace }),
-  );
-  await waitFor(() => expect(fake.made("POST", "/api/workspaces/1/pause")).toHaveLength(1));
-  expect(
-    await within(row(alice, "alpha")).findByText(m.workspaceStates.paused),
-  ).toBeInTheDocument();
-  expect(names()).toEqual([m.resumeWorkspace, m.stopWorkspace]);
-
-  await userEvent.click(
-    within(row(alice, "alpha")).getByRole("button", { name: m.resumeWorkspace }),
-  );
-  await waitFor(() => expect(fake.made("POST", "/api/workspaces/1/resume")).toHaveLength(1));
-  await waitFor(() => expect(names()).toEqual([m.pauseWorkspace, m.stopWorkspace]));
-
-  await userEvent.click(within(row(alice, "alpha")).getByRole("button", { name: m.stopWorkspace }));
+  await userEvent.click(within(row("alpha")).getByRole("button", { name: m.stopWorkspace }));
   await waitFor(() => expect(fake.made("POST", "/api/workspaces/1/stop")).toHaveLength(1));
-  expect(
-    await within(row(alice, "alpha")).findByText(m.workspaceStates.halted),
-  ).toBeInTheDocument();
+  expect(await within(row("alpha")).findByText(m.workspaceStates.halted)).toBeInTheDocument();
+  await waitFor(() => expect(within(row("alpha")).getAllByRole("cell")[0]).toHaveFocus());
+
+  const speed = within(row("alpha")).getByRole("textbox", { name: m.speedOf("alpha") });
+  await userEvent.clear(speed);
+  await userEvent.type(speed, "0.5");
+  await userEvent.click(within(row("alpha")).getByRole("button", { name: m.speedSetOf("alpha") }));
+  await waitFor(() =>
+    expect(fake.made("PUT", "/api/people/1/workspaces/1/speed")).toEqual([
+      expect.objectContaining({ body: { speed: "0.5" } }),
+    ]),
+  );
+  const said = await screen.findByText(m.speedSet("alpha", "0.5", "0.75"));
+  expect(said.closest('[role="status"]')).not.toBeNull();
 });

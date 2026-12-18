@@ -9,14 +9,14 @@ list of addresses oauth2-proxy lets through to Google sign-in is written from it
 change, and rcman checks a Microsoft sign-in against it itself. A guest account of the
 Microsoft tenant is refused, whatever its address.
 
-Administrators add and remove people on the **People** page in rcman, in the
+Administrators add and remove people on the **Users** page in rcman, in the
 **Administration** group of the sidebar, or with `rcman-admin` as root over
 SSH. Both do the same thing; `rcman-admin` runs as rcman's own account whoever
 starts it.
 
 ## Adding someone
 
-On the **People** page, **Add person**, beside the page's title, opens a dialog:
+On the **Users** page, **Add person**, beside the page's title, opens a dialog:
 give the address they sign in with, tick **Administrator** to make them one, and press
 **Add**. Or:
 
@@ -31,7 +31,7 @@ someone is refused.
 
 ## Removing someone
 
-On the **People** page, **Remove** asks first, in a dialog, then removes them. Or:
+On the **Users** page, **Remove** asks first, in a dialog, then removes them. Or:
 
 ```
 sudo rcman-admin delete <email>
@@ -39,7 +39,7 @@ sudo rcman-admin delete <email>
 
 From the moment the removal starts, they cannot sign in, and no request of theirs reaches one
 of their workspaces' [forwarded ports](installation.md#forwarded-ports). Removed on the
-**People** page, every way they had into those ports ends at once, its open WebSockets and the
+**Users** page, every way they had into those ports ends at once, its open WebSockets and the
 answers still coming closed with it. Removed with `rcman-admin`, which is another process than
 rcman's, each request is refused as it comes, and what was open, a WebSocket or an answer still
 coming, ends when the workspace's container is removed. Every workspace of
@@ -50,14 +50,14 @@ started, and the removal waits for it to go, for a while at most (`MADE_WITHIN_S
 `backend/rcman/workspaces.py`). If it has not gone by then, as when rcman is not running, or
 rcman stops meanwhile, the removal says so: they stay unable to sign in,
 and rcman finishes removing them once the workspace is gone, at the latest when
-it next starts. Removed on the **People** page, a workspace of theirs that is being stopped,
-paused or started is deleted once that is done, within the same while. What they put in the
+it next starts. Removed on the **Users** page, a workspace of theirs that is being stopped
+or started is deleted once that is done, within the same while. What they put in the
 [shared space](workspaces.md#shared) stays, and is everyone's as before. Anyone may be removed — yourself and the last administrator too: root can
 always add an administrator again with `rcman-admin`.
 
 ## Seeing who is there
 
-The **People** page lists everyone, with their role, how many workspaces they
+The **Users** page lists everyone, with their role, how many workspaces they
 have and their limits (**Memory**, **CPU** and **Processes**, **No limit**
 where there is none). So does:
 
@@ -70,14 +70,33 @@ role, how many workspaces they have and the limits that are set; their
 **Limits** and **Remove** are in the menu of the **More actions** button at the
 row's right.
 
-## Stopping or pausing someone's workspace
+## Stopping or slowing someone's workspace
 
-An administrator can stop anyone's workspace, to free what it uses, or pause it, to free its CPU
-while keeping its memory, and resume a paused one, from **Everyone's workspaces** (see
-[Workspaces](workspaces.md#for-administrators)). Each is done as its owner's **Stop workspace**,
-**Pause workspace** or **Resume workspace** does it, and recorded in the audit trail as the
-administrator's. Only its owner can start it again, or act on its server; besides stopping,
-pausing and resuming it, an administrator can only set its [limits](#limits).
+An administrator can stop anyone's workspace, to free what it uses, from **All workspaces** (see
+[Workspaces](workspaces.md#for-administrators)), as its owner's **Stop workspace** does it, and
+recorded in the audit trail as the administrator's. Only its owner can start it again, or act
+on its server; besides stopping and slowing it, an administrator can only set its
+[limits](#limits).
+
+An administrator can also slow a workspace down by setting its **Speed**, in its row on **All
+workspaces** or in the **Containers** table of the [Monitor](monitor.md#what-is-shown) page:
+type it in the field and press Enter, or the button beside it. The page says what it was set to
+and how many cores the workspace may use now; a refusal is shown under the field.
+
+- What it is. A number up to 1, which is full speed, with no more decimals and no less than
+  `SPEED` in `helpers/rules.py` allows. A speed only slows a workspace down, never speeds it up.
+- What it slows. The workspace's group is given that part of the CPU it may use: of the
+  stricter of its own CPU limit and its person's (see [Limits](#limits)), or of all the machine's
+  cores where neither is set, and never less than the smallest CPU limit there is. The limits
+  stored stay as they are: the **Limits** dialog still shows them, and changing one, the
+  person's or the workspace's, slows the workspace again from what they are then.
+- It lasts until it is changed, through a stop and a start, a rebuild, and a restart of rcman or
+  of the machine, which applies it again with the limits.
+- What is not slowed. The building of its image, which runs in its person's group, and the
+  person's other workspaces.
+- Nobody sees their own speed: the owner's Workspaces page shows none.
+
+Every change of a speed is in the [audit trail](audit.md), with the speed set.
 
 ## Limits
 
@@ -85,7 +104,7 @@ Administrators can cap how much memory, CPU and how many processes a person's
 workspaces may use together, and each workspace on its own. There are no limits
 by default, and nobody sees their own limits.
 
-On the **People** page, **Limits** on a person's row opens a dialog with a
+On the **Users** page, **Limits** on a person's row opens a dialog with a
 form for the person and one for each of their workspaces, with what each uses
 now beside its title. Fill in **Memory**, **CPU** and **Processes** and press
 **Save**: each form is saved on its own, a field left empty is **No limit**, and

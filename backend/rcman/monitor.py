@@ -868,7 +868,7 @@ class Monitor:
         try:
             people = con.execute("select id, email from people order by email").fetchall()
             workspaces = con.execute(
-                "select w.id, w.person, w.name, w.state, p.email, "
+                "select w.id, w.person, w.name, w.state, w.speed_percent, p.email, "
                 "w.memory_mib, w.cpu_percent, w.pids, p.memory_mib as person_memory_mib, "
                 "p.cpu_percent as person_cpu_percent, p.pids as person_pids from workspaces w "
                 "join people p on p.id = w.person order by p.email, w.name, w.id"
@@ -1113,7 +1113,9 @@ class Monitor:
                     "id": w["id"],
                     "name": w["name"],
                     "owner": w["email"],
+                    "person": w["person"],
                     "state": w["state"],
+                    "speed": limits.format_speed(w["speed_percent"]),
                     **usage.get("containers", {}).get(w["id"], _NO_USAGE),
                     "disk_bytes": sizes.get(w["id"]),
                     "limits": _limits_of(w),
@@ -1309,10 +1311,15 @@ def _limits_of(workspace: sqlite3.Row) -> dict:
     """What a workspace's container may use: the smaller of the workspace's limit and its
     person's (limits.py), the kernel holding it to both, as the snapshot gives its figures: CPU in
     percent of one core, memory with swap in bytes, since a memory limit allows no swap, and
-    processes; None where neither has one."""
+    processes; None where neither has one. A slowed workspace's CPU is the slowed cap its slice
+    is given (``limits.effective_cpu``)."""
     memory = _smaller(workspace["memory_mib"], workspace["person_memory_mib"])
+    speed = workspace["speed_percent"]
+    own, person = workspace["cpu_percent"], workspace["person_cpu_percent"]
     return {
-        "cpu_percent": _smaller(workspace["cpu_percent"], workspace["person_cpu_percent"]),
+        "cpu_percent": _smaller(own, person)
+        if speed is None
+        else limits.effective_cpu(own, person, speed, limits.cores()),
         "memory_bytes": None if memory is None else memory * limits.MEBIBYTE,
         "tasks": _smaller(workspace["pids"], workspace["person_pids"]),
     }

@@ -7,7 +7,7 @@ people: [the user guide](../docs/users.md).
 |---|---|
 | `backend/rcman/people.py` | The `people` table and the allowed list |
 | `backend/rcman/identity.py` | Who is asking, checked against the table on every request |
-| `backend/rcman/routers/people.py` | The People page's routes, for administrators |
+| `backend/rcman/routers/people.py` | The Users page's routes, and a workspace's speed, for administrators |
 | `backend/rcman/admin.py` | `rcman-admin`, the same from a shell |
 
 ## The table
@@ -122,7 +122,8 @@ starts), and `limits` reaches the user manager
 as rcman does (see [backend.md](backend.md#limits)): with no option it shows the limits of the
 person, or of their workspace with `--workspace`, and what is in use (not known where it cannot
 be read); with options it sets those and leaves the others, through `Workspaces.set_limits`, so
-a refusal is the route's. `list` shows a person's limits. It answers
+a refusal is the route's, and a slowed workspace's slice keeps its slowed CPU (see
+[runtime.md](runtime.md#slowing-a-workspace)); it sets no speed. `list` shows a person's limits. It answers
 in words, and refuses with the problem's own words on stderr and exit status
 1. The installer adds the first administrator with it before the services
 start.
@@ -133,7 +134,7 @@ start.
 |---|---|
 | `tests/test_db.py` | The schema: one address and one slot per person, no person removed while workspaces are theirs, no id given again |
 | `tests/test_accounts.py` | A person's sign-in removed with them |
-| `tests/test_people.py` | The lowest free slot, the allowed list, and the People page's routes, deleting a person's workspaces and settings among them, and their limits |
+| `tests/test_people.py` | The lowest free slot, the allowed list, and the Users page's routes, deleting a person's workspaces and settings among them, their limits and a workspace's speed |
 | `tests/test_identity.py` | Who is let in: an active person, by address in any case, and no one else from the moment they are removed |
 | `tests/test_admin.py` | `rcman-admin`'s verbs, `limits` among them, running itself again as rcman, and the installed script |
 | `tests/test_install.py` | What the installer does of it: the first administrator added by `rcman-admin` as rcman, and the allowed list made by rcman only where there is none |

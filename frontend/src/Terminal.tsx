@@ -39,14 +39,8 @@ type Phase =
 type Closed = Extract<Phase, { kind: "closed" }>;
 
 // The reasons after which rcman would refuse another terminal on the workspace: it is stopped,
-// paused, gone or not ready, or its person signed out or is no longer allowed in.
-const REFUSED_AGAIN = new Set([
-  "workspace_gone",
-  "workspace_stopped",
-  "workspace_paused",
-  "signed_out",
-  "not_allowed",
-]);
+// gone or not ready, or its person signed out or is no longer allowed in.
+const REFUSED_AGAIN = new Set(["workspace_gone", "workspace_stopped", "signed_out", "not_allowed"]);
 
 const CONNECTING: Phase = { kind: "connecting" };
 // How long the bar says what became of a copy, before it says how the terminal stands again.

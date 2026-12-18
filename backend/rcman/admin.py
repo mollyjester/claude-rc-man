@@ -1,7 +1,7 @@
 """rcman-admin: adding, listing and deleting people, and setting limits on what they and their
 workspaces may use, from a shell.
 
-It is the People page's code (people.py, workspaces.py), run as rcman with the
+It is the Users page's code (people.py, workspaces.py), run as rcman with the
 settings the service runs with, read from its environment file. Run as root, it
 runs itself again as rcman; anyone else may run it only where they can write
 rcman's database. Deleting a person deletes their workspaces, and limits are

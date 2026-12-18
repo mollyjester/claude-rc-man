@@ -1041,9 +1041,6 @@ class Stream:
 class Runtime(ABC):
     # How many ids a slot's range holds: the product's RANGE unless a test engine gives another.
     id_range: int = RANGE
-    # Whether a workspace's container can be paused, every process in it frozen where it is
-    # (``pause``), and go on again (``unpause``).
-    pausable: bool = False
 
     @abstractmethod
     def layout(self, name: str) -> Layout: ...
@@ -1086,19 +1083,15 @@ class Runtime(ABC):
     @abstractmethod
     def stop(self, name: str) -> None: ...
 
-    def pause(self, name: str) -> None:
-        """Freeze every process in the running workspace where it is; RuntimeFailed where the
-        runtime cannot (``pausable``)."""
-        raise RuntimeFailed(f"this runtime cannot pause {name}")
-
     def unpause(self, name: str) -> None:
-        """Let every process in the paused workspace go on from where it was; RuntimeFailed
-        where the runtime cannot (``pausable``)."""
+        """Let every process in a workspace paused by hand (``podman pause``, outside rcman, which
+        pauses none) go on from where it was; RuntimeFailed where the runtime knows no paused
+        workspace."""
         raise RuntimeFailed(f"this runtime cannot unpause {name}")
 
     def paused(self, name: str) -> bool:
-        """Whether the workspace is paused: never, where the runtime cannot pause one. A paused
-        workspace is not ``running``."""
+        """Whether the workspace was paused by hand: never, where the runtime knows no paused
+        workspace. A paused workspace is not ``running``."""
         return False
 
     @abstractmethod
@@ -1564,8 +1557,6 @@ SHARED_LAYOUT = dataclasses.replace(
 
 
 class PodmanRuntime(Runtime):
-    pausable = True
-
     def __init__(self, config: PodmanConfig):
         self.config = config
         self.id_range = config.range
@@ -2037,9 +2028,6 @@ class PodmanRuntime(Runtime):
 
     def stop(self, name: str) -> None:
         self._podman("stop", f"--time={STOP_TIMEOUT_SECONDS}", name)
-
-    def pause(self, name: str) -> None:
-        self._podman("pause", name)
 
     def unpause(self, name: str) -> None:
         self._podman("unpause", name)

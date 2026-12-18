@@ -16,8 +16,8 @@ request needs; it bounds threads, not transfers.
 
 **Starting and ending.** A workspace's stream is started under the workspace's lock, once it is
 still ready (``Workspaces._still_ready``), and is let go of once its launcher has written its
-pidfile, so a Stop waits for a start, never for a transfer. A Stop, a Pause, a rebuild and a
-deletion end every transfer of the workspace first (``end_all``), with the code a transfer under
+pidfile, so a Stop waits for a start, never for a transfer. A Stop, a rebuild and a deletion
+end every transfer of the workspace first (``end_all``), with the code a transfer under
 way then answers.
 
 **Selections.** Several entries download by a navigation, which carries no body: what was chosen is
@@ -151,7 +151,6 @@ class Transfers(Admission):
         # The code each stream that end_all ended answers.
         self._ended: dict[Stream, str] = {}
         _after(service, "on_stopping", lambda w: self.end_all(w, "workspace_stopped"))
-        _after(service, "on_pausing", lambda w: self.end_all(w, "workspace_paused"))
         _after(service, "on_rebuilding", lambda w: self.end_all(w, "workspace_rebuilding"))
         _after(service, "on_removing", lambda w: self.end_all(w, "workspace_not_found"))
 

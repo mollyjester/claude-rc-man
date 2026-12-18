@@ -1,5 +1,5 @@
 """The people who may use rcman: their table (backend/rcman/people.py), the allowed list
-oauth2-proxy reads, and the People page's routes (backend/rcman/routers/people.py)."""
+oauth2-proxy reads, and the Users page's routes (backend/rcman/routers/people.py)."""
 
 import stat
 
@@ -184,6 +184,17 @@ def test_a_workspaces_limits_are_set_on_its_own_slice_and_audited_with_its_owner
     assert audited(settings) == [
         ("workspace.limits", f"{BOB}/mine memory=2G cpu=1.5 pids=500", "ok", ALICE)
     ]
+    # Slowed: the slice gets half its CPU, and the stored limits stay as they are.
+    r = client.put(
+        f"/api/people/{bob}/workspaces/{mine['id']}/speed",
+        json={"speed": "0.5"},
+        headers=changing(ALICE),
+    )
+    assert (r.status_code, r.json()) == (200, {"speed": "0.5", "cpu": "0.75"})
+    slowed = limits.parse(LIMITS["memory"], "0.75", LIMITS["pids"])
+    assert limited(runtime) == {limits.workspace_slice(bob, mine["id"]): slowed}
+    assert app.state.workspaces.get(mine["id"]).limits == limits.parse(*LIMITS.values())
+    assert audited(settings) == [("workspace.speed", f"{BOB}/mine speed=0.5", "ok", ALICE)]
 
 
 def test_a_workspace_that_is_another_persons_is_not_found(client, app):

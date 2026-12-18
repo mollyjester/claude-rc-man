@@ -72,6 +72,8 @@ const SNAPSHOT: Snapshot = {
       id: 1,
       name: "alpha",
       owner: "alice@example.com",
+      person: 1,
+      speed: "1",
       state: "ready",
       cpu_percent: 7.5,
       memory_bytes: 812_000_000,
@@ -84,6 +86,8 @@ const SNAPSHOT: Snapshot = {
       id: 2,
       name: "beta",
       owner: "alice@example.com",
+      person: 1,
+      speed: "1",
       state: "failed",
       ...UNKNOWN,
       limits: NO_LIMITS,
@@ -92,6 +96,8 @@ const SNAPSHOT: Snapshot = {
       id: 3,
       name: "gamma",
       owner: "alice@example.com",
+      person: 1,
+      speed: "1",
       state: "halted",
       ...UNKNOWN,
       limits: NO_LIMITS,
@@ -100,6 +106,8 @@ const SNAPSHOT: Snapshot = {
       id: 4,
       name: "delta",
       owner: "bob@example.com",
+      person: 2,
+      speed: "1",
       state: "ready",
       cpu_percent: 1,
       memory_bytes: 2_000_000_000,
@@ -335,8 +343,10 @@ test("the People table shows what each person's workspaces use together, and Not
   ]);
 });
 
-test("the Containers table shows each workspace's container by its name and owner, with its state, its figures as bars, sorted by memory with swap, largest first, or by a column chosen", async () => {
-  api();
+test("the Containers table shows each workspace's container by its name and owner, with its state, its figures as bars, sorted by memory with swap, largest first, or by a column chosen, and sets its speed", async () => {
+  const fake = api(SNAPSHOT, {
+    "PUT /api/people/1/workspaces/1/speed": { speed: "0.5", cpu: "0.75" },
+  });
   renderApp(PATH);
   const containers = await card(m.monitorContainers);
   const names = () =>
@@ -375,6 +385,7 @@ test("the Containers table shows each workspace's container by its name and owne
     "812 MB",
     "31",
     "1.5 GB",
+    "",
   ]);
   expect(await cells(m.monitorContainers, /beta/)).toEqual([
     "beta",
@@ -384,6 +395,7 @@ test("the Containers table shows each workspace's container by its name and owne
     m.monitorNotKnown,
     m.monitorNotKnown,
     m.monitorNotKnown,
+    "",
   ]);
   // a stopped workspace is shown as stopped, its figures not known
   expect(m.workspaceStates.halted).toBe("Stopped");
@@ -395,7 +407,21 @@ test("the Containers table shows each workspace's container by its name and owne
     m.monitorNotKnown,
     m.monitorNotKnown,
     m.monitorNotKnown,
+    "",
   ]);
+  // its speed, the last column, set from its own field; what came of it said in the card
+  const speed = within(alpha).getByRole("textbox", { name: m.speedOf("alpha") });
+  expect(speed).toHaveValue("1");
+  await user.clear(speed);
+  await user.type(speed, "0.5");
+  await user.click(within(alpha).getByRole("button", { name: m.speedSetOf("alpha") }));
+  await waitFor(() =>
+    expect(fake.made("PUT", "/api/people/1/workspaces/1/speed")).toEqual([
+      expect.objectContaining({ body: { speed: "0.5" } }),
+    ]),
+  );
+  const said = await within(containers).findByText(m.speedSet("alpha", "0.5", "0.75"));
+  expect(said.closest('[role="status"]')).not.toBeNull();
 });
 
 // A reply a test lets go of when it chooses, as a request still out.

@@ -8,6 +8,9 @@ to its own limits and its person's. The slices are named by ids, never by slots:
 given again, and a slot is. The shared space's own container has a slice of its own, with fixed
 limits (``SHARED_SLICE``, ``SHARED_LIMITS``).
 
+A workspace can also be slowed: its speed is the part of the CPU it may use that its slice is
+given (``effective_cpu``), while the limits stored stay as they are.
+
 Python standard library and the helpers only. The values are read and refused with the rules
 of helpers/rules.py.
 """
@@ -15,6 +18,7 @@ of helpers/rules.py.
 from __future__ import annotations
 
 import math
+import os
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -38,6 +42,10 @@ __all__ = [
 MEBIBYTE = 1024 * 1024
 MIB_PER_GIB = 1024
 PERCENT_PER_CORE = 100
+# A workspace's speed (``effective_cpu``), in percent of the CPU it may use: all of it is not
+# slowed, and the least is the smallest step ``rules.SPEED`` allows.
+FULL_SPEED = 100
+MIN_SPEED_PERCENT = FULL_SPEED // 10**rules.MAX_SPEED_DECIMALS
 # The word the command line uses for no limit.
 NONE = "none"
 # What a property is set to for no limit; systemd's own word for it.
@@ -92,14 +100,20 @@ def format_memory(mebibytes: int) -> str:
     return f"{mebibytes}M"
 
 
+def _hundredths(text: str) -> int:
+    """A number with up to two decimals, a rule's shape already, as a whole count of
+    hundredths: a CPU in percent of one core, or a speed in percent."""
+    whole, _, decimals = text.partition(".")
+    places = len(str(PERCENT_PER_CORE)) - 1  # the decimals that make a percent
+    return int(whole) * PERCENT_PER_CORE + int(decimals.ljust(places, "0") or 0)
+
+
 def parse_cpu(text: str) -> int:
     """CPU as percent of one core (a whole core is ``PERCENT_PER_CORE``), from cores with up to
     ``rules.MAX_CPU_DECIMALS`` decimals."""
     if not rules.CPU.fullmatch(text):
         raise Refused("cpu", rules.CPU.sentence)
-    whole, _, decimals = text.partition(".")
-    places = len(str(PERCENT_PER_CORE)) - 1  # the decimals that make a percent
-    percent = int(whole) * PERCENT_PER_CORE + int(decimals.ljust(places, "0") or 0)
+    percent = _hundredths(text)
     if percent < MIN_CPU_PERCENT:
         raise Refused("cpu", rules.CPU.sentence)
     return percent
@@ -121,6 +135,41 @@ def parse_pids(text: str) -> int:
     if count < MIN_PIDS:
         raise Refused("pids", rules.PIDS.sentence)
     return count
+
+
+def parse_speed(text: str) -> int:
+    """A speed as percent (all of the CPU is ``FULL_SPEED``), from a number from the least
+    ``rules.SPEED`` allows to 1."""
+    if not rules.SPEED.fullmatch(text):
+        raise Refused("speed", rules.SPEED.sentence)
+    percent = _hundredths(text)
+    if percent < MIN_SPEED_PERCENT:
+        raise Refused("speed", rules.SPEED.sentence)
+    return percent
+
+
+def format_speed(percent: int | None) -> str:
+    """A speed as ``parse_speed`` reads it back, None being ``FULL_SPEED``."""
+    return format_cpu(FULL_SPEED if percent is None else percent)
+
+
+def cores() -> int:
+    """How many cores the machine has: the CPU a slice with no limit may use, which a slowed
+    workspace's is a part of (``effective_cpu``). The one count rcman takes of them."""
+    return os.cpu_count() or 1
+
+
+def effective_cpu(
+    own: int | None, person: int | None, speed_percent: int | None, cores: int
+) -> int:
+    """The CPU, in percent of one core, a workspace's slice is given at ``speed_percent`` (None
+    for ``FULL_SPEED``): that part of the stricter of its own CPU limit and its person's, or of
+    all ``cores`` where neither is one, and never less than MIN_CPU_PERCENT, the least a limit
+    takes."""
+    held = [value for value in (own, person) if value is not None]
+    base = min(held) if held else cores * PERCENT_PER_CORE
+    speed = FULL_SPEED if speed_percent is None else speed_percent
+    return max(MIN_CPU_PERCENT, round(base * speed / FULL_SPEED))
 
 
 def parse_option(text: str, parse: Callable[[str], int]) -> int | None:

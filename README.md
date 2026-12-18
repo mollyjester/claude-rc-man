@@ -11,14 +11,13 @@ them. The conversations themselves happen in claude.ai/code or the Claude app.
 
 Implemented and tested:
 
-- **People** kept by rcman, added and removed on the People page or with
+- **People** kept by rcman, added and removed on the Users page or with
   `rcman-admin`.
 - **Workspaces** as containers of rootless Podman, run by rcman's own account,
   made empty or cloned from GitHub. They keep running while rcman restarts, and
   rcman brings them back, with their servers, when it starts. Their owners stop one to free
-  what it uses, and it stays stopped until they start it again, or pause one to free its CPU,
-  everything in it frozen until they resume it. Administrators see everyone's, and can stop,
-  pause and resume any.
+  what it uses, and it stays stopped until they start it again. Administrators see everyone's,
+  and can stop any, or slow one down.
 - **A server in each workspace**, its screens read and the questions Claude
   asks answered.
 - **One Claude sign-in per person**, which every workspace of theirs shares.

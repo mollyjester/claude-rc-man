@@ -33,14 +33,21 @@ def person_of(settings, email=ALICE) -> people.Person:
         con.close()
 
 
-def insert(settings, person: int, name: str, state: str = "ready", held: Limits | None = None):
+def insert(
+    settings,
+    person: int,
+    name: str,
+    state: str = "ready",
+    held: Limits | None = None,
+    speed: int | None = None,
+):
     held = held or Limits()
     con = db.connect(settings.database)
     try:
         cursor = con.execute(
-            "insert into workspaces (person, name, state, memory_mib, cpu_percent, pids) "
-            "values (?, ?, ?, ?, ?, ?)",
-            (person, name, state, held.memory_mib, held.cpu_percent, held.pids),
+            "insert into workspaces (person, name, state, memory_mib, cpu_percent, pids, "
+            "speed_percent) values (?, ?, ?, ?, ?, ?, ?)",
+            (person, name, state, held.memory_mib, held.cpu_percent, held.pids, speed),
         )
         con.commit()
         return cursor.lastrowid
@@ -74,10 +81,14 @@ def test_a_persons_and_a_workspaces_limits_are_applied_to_their_slices_and_then_
     assert runtime.limits == {limits.workspace_slice(person.id, workspace): BIG}
     assert service.get(workspace).limits == BIG
     assert stored(service, person) == Limits()  # the person's own are not touched
-    held = Limits(memory_mib=8192)
+    slice_ = limits.workspace_slice(person.id, workspace)
+    service.set_speed(person, workspace, 50)
+    assert runtime.limits[slice_] == Limits(4096, 200, 1000)  # half its CPU
+    held = Limits(memory_mib=8192, cpu_percent=100)
     service.set_limits(person, None, held)
     assert runtime.limits[limits.person_slice(person.id)] == held
     assert stored(service, person) == held
+    assert runtime.limits[slice_] == Limits(4096, 50, 1000)  # half of the person's lower CPU
 
 
 def test_a_failure_to_apply_stores_nothing_and_says_so(service, settings, runtime):
@@ -196,7 +207,7 @@ def test_restore_sets_what_the_table_holds_on_every_slice_an_empty_set_resetting
     """And the slice of a container no row is for, which restore removes, is dropped."""
     alice, bob = person_of(settings, ALICE), person_of(settings, BOB)
     stored_only(service, alice, BIG)
-    limited = insert(settings, alice.id, "limited", held=Limits(cpu_percent=50))
+    limited = insert(settings, alice.id, "limited", held=Limits(cpu_percent=50), speed=50)
     free = insert(settings, alice.id, "free")
     bobs = insert(settings, bob.id, "bobs", held=Limits(pids=77))
     runtime.apply_limits(bob.id, None, BIG)  # a slice that holds what the table does not
@@ -204,7 +215,7 @@ def test_restore_sets_what_the_table_holds_on_every_slice_an_empty_set_resetting
     runtime.apply_limits(alice.id, 999, BIG)
     service.restore()
     assert runtime.limits[limits.person_slice(alice.id)] == BIG
-    assert runtime.limits[limits.workspace_slice(alice.id, limited)] == Limits(cpu_percent=50)
+    assert runtime.limits[limits.workspace_slice(alice.id, limited)] == Limits(cpu_percent=25)
     assert runtime.limits[limits.workspace_slice(alice.id, free)] == Limits()
     assert runtime.limits[limits.workspace_slice(bob.id, bobs)] == Limits(pids=77)
     assert runtime.limits[limits.person_slice(bob.id)] == Limits()  # reset, as the table says
