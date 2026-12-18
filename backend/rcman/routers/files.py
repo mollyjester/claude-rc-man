@@ -325,6 +325,7 @@ def listed(place: Place, path: str) -> dict:
                 "target": e.target,
                 "deletable": e.deletable,
                 "downloadable": e.downloadable,
+                "image": e.image,
             }
             for e in found.entries
         ],

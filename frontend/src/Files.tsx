@@ -1,10 +1,13 @@
 import {
   type DragEvent,
   type FormEvent,
+  type KeyboardEvent,
   type ReactNode,
   type RefObject,
+  type TouchEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -15,13 +18,18 @@ import { browser } from "./browser";
 import { Dialog } from "./Dialog";
 import { formatAge, formatBytes, formatCount, utcMoment } from "./format";
 import {
+  BackIcon,
+  CloseIcon,
   DownloadIcon,
   FileIcon,
   FolderIcon,
   LinkIcon,
+  NextIcon,
   RefreshIcon,
   TrashIcon,
   UploadIcon,
+  ZoomInIcon,
+  ZoomOutIcon,
 } from "./Icons";
 import { MessageBar } from "./MessageBar";
 import { m } from "./messages";
@@ -29,7 +37,8 @@ import { asApiError, ProblemView } from "./ProblemView";
 
 // A folder's entry, as GET /api/workspaces/{id}/files gives it (backend/rcman/routers/files.py):
 // its size a file's only, when it last changed by the workspace's clock, where a link points
-// (null where that cannot be reached from here), and what may be done with it.
+// (null where that cannot be reached from here), what may be done with it, and whether it opens
+// as an image, which the server judges by the name a link resolves to.
 type Entry = {
   name: string;
   kind: "folder" | "file" | "link" | "other";
@@ -38,6 +47,7 @@ type Entry = {
   target: "folder" | "file" | "other" | null;
   deletable: boolean;
   downloadable: boolean;
+  image: boolean;
 };
 type Listing = {
   path: string;
@@ -54,6 +64,8 @@ type Deleted = {
 };
 // Whose files are shown: where they are asked for, and what their top is called.
 type Place = { base: string; top: string; shared: boolean };
+// The images of a folder as listed when one of them was opened, and which of them it was.
+type Viewing = { folder: string; names: string[]; start: number };
 // A refusal about one name: of a row's download, shown under it, or said under the card's head.
 type Refused = { name: string; error: ApiError };
 // The question before an upload: the files to send, and the names among them already there.
@@ -163,8 +175,9 @@ function FileBrowser({
   const [preparing, setPreparing] = useState<string | null>(null);
   const [preparingChosen, setPreparingChosen] = useState(false);
   const [refused, setRefused] = useState<Refused | null>(null);
-  // The file opened over the page, and its path.
+  // The file opened over the page, and its path; or the images shown over the whole screen.
   const [opening, setOpening] = useState<{ entry: Entry; path: string } | null>(null);
+  const [viewing, setViewing] = useState<Viewing | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
   const [confirming, setConfirming] = useState<Deleting | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -234,6 +247,7 @@ function FileBrowser({
     clearSaid();
     setPicked(new Set());
     setOpening(null);
+    setViewing(null);
     if (opened.current) {
       opened.current = false;
       list.current?.focus();
@@ -531,7 +545,12 @@ function FileBrowser({
               to={at(join(listing.path, entry.name))}
               onPick={() => toggle(entry.name)}
               onOpen={open}
-              onOpenFile={() => setOpening({ entry, path: join(listing.path, entry.name) })}
+              onOpenFile={() => {
+                const names = namesOf(listing.entries.filter((e) => e.image));
+                if (entry.image)
+                  setViewing({ folder: listing.path, names, start: names.indexOf(entry.name) });
+                else setOpening({ entry, path: join(listing.path, entry.name) });
+              }}
               onDownload={() => download(entry)}
             />
           ))}
@@ -732,6 +751,7 @@ function FileBrowser({
           onClose={() => setOpening(null)}
         />
       )}
+      {viewing && <ImageViewer base={base} {...viewing} onClose={() => setViewing(null)} />}
       {asking && (
         <ReplaceDialog
           names={asking.existing}
@@ -921,11 +941,270 @@ function ChosenRefusal({ count, error }: { count: number; error: ApiError }) {
   );
 }
 
-// A file opened over the page: "Opening…" while it loads, then it, or why not, over Download,
-// which closes the dialog and downloads it as its row does. What it is, the server says by its
-// answer's type, one of a fixed few: an image, shown from an object URL that goes with the dialog,
-// or text, put in as text and never as a page, whatever it holds. Closing the dialog ends the
-// loading. Focus starts on the dialog, which the arrow keys then scroll.
+// A file of `base` opened at `path`: nothing while it loads, then what it is, or why not. What it
+// is, the server says by its answer's type, one of a fixed few: an image, given as an object URL
+// that is revoked once another path is opened or the caller goes, or text. Another path, or the
+// caller going, ends the loading. What was got is kept with the path it is of, so that what an
+// earlier path got is never given as this one's, not even in the render before the loading starts.
+function useOpened(base: string, path: string) {
+  const [got, setGot] = useState<{
+    path: string;
+    shown: { text: string } | { image: string } | null;
+    error: ApiError | null;
+  } | null>(null);
+
+  useEffect(() => {
+    const closed = new AbortController();
+    let url: string | null = null;
+    async function load() {
+      const file = await api.files.open(base, path, closed.signal);
+      const text = file.type.startsWith("image/") ? null : await file.text();
+      if (closed.signal.aborted) return;
+      if (text !== null) return setGot({ path, shown: { text }, error: null });
+      url = URL.createObjectURL(file);
+      setGot({ path, shown: { image: url }, error: null });
+    }
+    load().catch((e) => {
+      if (!closed.signal.aborted) setGot({ path, shown: null, error: asApiError(e) });
+    });
+    return () => {
+      closed.abort();
+      if (url !== null) URL.revokeObjectURL(url);
+    };
+  }, [base, path]);
+
+  return got?.path === path ? got : { shown: null, error: null };
+}
+
+// The zoom levels the image viewer steps through, the first the image fitted to the screen.
+const ZOOMS = [1, 1.5, 2, 3, 4];
+// How far a finger moves sideways, in CSS pixels, for a swipe to another image.
+const SWIPE = 48;
+// How far an arrow key moves a zoomed image.
+const PAN = 64;
+
+// The images of a folder, as listed when one was opened (`names`), over the whole screen on
+// black, starting at `start`: one fitted to the screen, or zoomed through ZOOMS in a box that
+// scrolls, which keeps the point in its middle as the zoom changes. Over it, shown as the viewer
+// opens and hidden or shown again by a tap or a click on the image, the controls: its name and
+// which of how many it is, Close, the previous and next images, and zoom out and in with the
+// level between, each waiting at its end, with no going round. A swipe sideways, at the fitted
+// zoom only, and the arrow keys move between them; once zoomed the arrow keys and a finger move
+// the image instead; `+` or `=`, `-` and `0` zoom in, out and back to fitted. Moving to another
+// image fits it again. Tab shows the controls hidden. Escape closes it, as every dialog's does.
+function ImageViewer({
+  base,
+  folder,
+  names,
+  start,
+  onClose,
+}: Viewing & { base: string; onClose: () => void }) {
+  const [at, setAt] = useState(start);
+  const [controls, setControls] = useState(true);
+  const [zoom, setZoom] = useState(0);
+  // The object URL of an image that could not be drawn.
+  const [broken, setBroken] = useState<string | null>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const overlay = useRef<HTMLDivElement>(null);
+  // Set as Tab shows the controls, which then take focus once drawn.
+  const revealed = useRef(false);
+  // Where a single finger went down, to tell a swipe.
+  const touched = useRef<{ x: number; y: number } | null>(null);
+  // The point in the middle of the stage, as a share of what scrolls, kept as the zoom changes.
+  const middle = useRef({ x: 0.5, y: 0.5 });
+  const name = names[at];
+  const { shown, error } = useOpened(base, join(folder, name));
+  const fitted = zoom === 0;
+  const first = at === 0;
+  const last = at === names.length - 1;
+
+  function go(to: number) {
+    if (to < 0 || to >= names.length) return;
+    setAt(to);
+    setZoom(0);
+    middle.current = { x: 0.5, y: 0.5 };
+  }
+
+  function zoomTo(to: number) {
+    const next = Math.min(Math.max(to, 0), ZOOMS.length - 1);
+    const box = stage.current;
+    if (box !== null && box.scrollWidth > 0 && box.scrollHeight > 0)
+      middle.current = {
+        x: (box.scrollLeft + box.clientWidth / 2) / box.scrollWidth,
+        y: (box.scrollTop + box.clientHeight / 2) / box.scrollHeight,
+      };
+    setZoom(next);
+  }
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what sets this off is the zoom or the image changing, after which the stage scrolls to the point kept
+  useLayoutEffect(() => {
+    const box = stage.current;
+    if (box === null) return;
+    box.scrollLeft = middle.current.x * box.scrollWidth - box.clientWidth / 2;
+    box.scrollTop = middle.current.y * box.scrollHeight - box.clientHeight / 2;
+  }, [zoom, at]);
+
+  useLayoutEffect(() => {
+    if (!controls || !revealed.current) return;
+    revealed.current = false;
+    overlay.current?.querySelector("button")?.focus();
+  }, [controls]);
+
+  function pressed(event: KeyboardEvent<HTMLDialogElement>) {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const box = stage.current;
+    const pan = (left: number, top: number) => box?.scrollBy?.({ left, top });
+    switch (event.key) {
+      case "ArrowLeft":
+        if (fitted) go(at - 1);
+        else pan(-PAN, 0);
+        break;
+      case "ArrowRight":
+        if (fitted) go(at + 1);
+        else pan(PAN, 0);
+        break;
+      case "ArrowUp":
+      case "ArrowDown":
+        if (fitted) return;
+        pan(0, event.key === "ArrowUp" ? -PAN : PAN);
+        break;
+      case "+":
+      case "=":
+        zoomTo(zoom + 1);
+        break;
+      case "-":
+        zoomTo(zoom - 1);
+        break;
+      case "0":
+        zoomTo(0);
+        break;
+      case "Tab":
+        // shown, and focus put on the first of them once drawn, in the place of Tab's own move
+        if (controls) return;
+        revealed.current = true;
+        setControls(true);
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  }
+
+  function touchStarted(event: TouchEvent) {
+    const finger = event.touches[0];
+    touched.current = event.touches.length === 1 ? { x: finger.clientX, y: finger.clientY } : null;
+  }
+
+  function touchEnded(event: TouchEvent) {
+    const from = touched.current;
+    touched.current = null;
+    const to = event.changedTouches[0] as Touch | undefined;
+    if (from === null || to === undefined || !fitted || event.touches.length > 0) return;
+    const dx = to.clientX - from.x;
+    if (Math.abs(dx) < SWIPE || Math.abs(dx) <= Math.abs(to.clientY - from.y)) return;
+    // no click follows, so the swipe does not also show or hide the controls
+    event.preventDefault();
+    go(dx < 0 ? at + 1 : at - 1);
+  }
+
+  let body: ReactNode;
+  if (error)
+    body = (
+      <div className="viewer-said">
+        <ProblemView error={error} />
+      </div>
+    );
+  else if (shown !== null && (!("image" in shown) || broken === shown.image))
+    body = (
+      <div className="viewer-said">
+        <MessageBar kind="problem" role="alert">
+          <p>{m.viewerNoImage}</p>
+        </MessageBar>
+      </div>
+    );
+  else if (shown === null)
+    body = (
+      <p className="viewer-said" role="status">
+        {m.filesOpening}
+      </p>
+    );
+  else {
+    const { image } = shown;
+    const size = `${ZOOMS[zoom] * 100}%`;
+    body = (
+      <img
+        key={image}
+        className="viewer-image"
+        src={image}
+        alt={name}
+        draggable={false}
+        style={fitted ? undefined : { width: size, height: size }}
+        onError={() => setBroken(image)}
+      />
+    );
+  }
+  const button = (label: string, waits: boolean, act: () => void, more = "") => ({
+    type: "button" as const,
+    className: `viewer-button${more}`,
+    "aria-label": label,
+    title: label,
+    "aria-disabled": waits || undefined,
+    onClick: () => !waits && act(),
+  });
+  return (
+    <Dialog owner="ImageViewer" title={name} onClose={onClose} bare focusDialog onKeyDown={pressed}>
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: a tap or a click shows or hides the controls; Tab shows them for a keyboard (pressed) */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: as above; the stage is where the image is, not a control */}
+      <div
+        ref={stage}
+        className={fitted ? "viewer-stage" : "viewer-stage zoomed"}
+        onClick={() => setControls(!controls)}
+        onTouchStart={touchStarted}
+        onTouchEnd={touchEnded}
+      >
+        {body}
+      </div>
+      {/* which image is shown, said as it changes, the controls shown or not */}
+      <p className="visually-hidden" role="status">
+        {m.viewerAt(name, at + 1, names.length)}
+      </p>
+      <div ref={overlay} className="viewer-controls" hidden={!controls}>
+        <p className="viewer-title">
+          <span className="viewer-name" translate="no">
+            {name}
+          </span>
+          <span className="viewer-count">{m.viewerCount(at + 1, names.length)}</span>
+        </p>
+        <button {...button(m.closeDialog, false, onClose, " viewer-close")}>
+          <CloseIcon />
+        </button>
+        <button {...button(m.viewerPrevious, first, () => go(at - 1), " viewer-side previous")}>
+          <BackIcon />
+        </button>
+        <button {...button(m.viewerNext, last, () => go(at + 1), " viewer-side next")}>
+          <NextIcon />
+        </button>
+        <div className="viewer-zoom">
+          <button {...button(m.viewerZoomOut, fitted, () => zoomTo(zoom - 1))}>
+            <ZoomOutIcon />
+          </button>
+          <span className="viewer-level" role="status">
+            {fitted ? m.viewerFit : m.viewerZoom(ZOOMS[zoom] * 100)}
+          </span>
+          <button {...button(m.viewerZoomIn, zoom === ZOOMS.length - 1, () => zoomTo(zoom + 1))}>
+            <ZoomInIcon />
+          </button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+// A file opened over the page as text: "Opening…" while it loads, then it, or why not, over
+// Download, which closes the dialog and downloads it as its row does. It is put in as text and
+// never as a page, whatever it holds; an image the server says it is instead is shown as one.
+// Closing the dialog ends the loading. Focus starts on the dialog, which the arrow keys then
+// scroll.
 function OpenDialog({
   base,
   path,
@@ -939,29 +1218,8 @@ function OpenDialog({
   onDownload: () => void;
   onClose: () => void;
 }) {
-  const [shown, setShown] = useState<{ text: string } | { image: string } | null>(null);
-  const [error, setError] = useState<ApiError | null>(null);
+  const { shown, error } = useOpened(base, path);
   const [broken, setBroken] = useState(false);
-
-  useEffect(() => {
-    const closed = new AbortController();
-    let url: string | null = null;
-    async function load() {
-      const file = await api.files.open(base, path, closed.signal);
-      const text = file.type.startsWith("image/") ? null : await file.text();
-      if (closed.signal.aborted) return;
-      if (text !== null) return setShown({ text });
-      url = URL.createObjectURL(file);
-      setShown({ image: url });
-    }
-    load().catch((e) => {
-      if (!closed.signal.aborted) setError(asApiError(e));
-    });
-    return () => {
-      closed.abort();
-      if (url !== null) URL.revokeObjectURL(url);
-    };
-  }, [base, path]);
 
   function download(event: FormEvent) {
     event.preventDefault();

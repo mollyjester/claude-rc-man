@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useId, useLayoutEffect, useRef } from "react";
 
 import { CloseIcon } from "./Icons";
 import { m } from "./messages";
@@ -13,7 +13,10 @@ import { m } from "./messages";
 // does and waits as Escape does, comes last, so that focus starts on what the dialog asks and
 // Tab reaches the cross after it. On a phone it is a sheet from the foot of the screen, and on
 // a wider one it sits in the middle; a row of its buttons marked footer keeps to its foot
-// (src/styles.css).
+// (src/styles.css). A bare dialog, the image viewer, has neither head nor cross: it covers the
+// whole screen at every width (the viewer class), is named by its title as aria-label, and
+// draws what it holds, its own Close among it, itself; a key pressed in any dialog is given to
+// onKeyDown first.
 // owner is the name of the component that draws it, put on the element as data-component, which
 // says what opened; src/test/callSites.ts holds each site to it.
 export function Dialog({
@@ -23,6 +26,8 @@ export function Dialog({
   closable = true,
   focusDialog = false,
   large = false,
+  bare = false,
+  onKeyDown,
   children,
 }: {
   owner: string;
@@ -32,6 +37,8 @@ export function Dialog({
   focusDialog?: boolean;
   // A dialog that holds several forms side by side, wider on a desktop; on a phone a sheet.
   large?: boolean;
+  bare?: boolean;
+  onKeyDown?: (event: KeyboardEvent<HTMLDialogElement>) => void;
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -60,13 +67,18 @@ export function Dialog({
     };
   }, [focusDialog]);
 
+  let className = "dialog";
+  if (bare) className = "dialog viewer";
+  else if (large) className = "dialog large";
   return (
     <dialog
       ref={dialog}
-      className={large ? "dialog large" : "dialog"}
+      className={className}
       data-component={owner}
-      aria-labelledby={heading}
+      aria-labelledby={bare ? undefined : heading}
+      aria-label={bare ? title : undefined}
       tabIndex={focusDialog ? -1 : undefined}
+      onKeyDown={onKeyDown}
       onCancel={(event) => {
         // Closing is the parent's to do, by no longer drawing the dialog.
         event.preventDefault();
@@ -78,20 +90,26 @@ export function Dialog({
         if (!leaving.current) latest.current.onClose();
       }}
     >
-      <div className="dialog-head">
-        <h2 id={heading}>{title}</h2>
-      </div>
-      <div className="dialog-body">{children}</div>
-      <button
-        type="button"
-        className="icon-button subtle dialog-close"
-        aria-label={m.closeDialog}
-        title={m.closeDialog}
-        disabled={!closable}
-        onClick={() => onClose()}
-      >
-        <CloseIcon />
-      </button>
+      {bare ? (
+        children
+      ) : (
+        <>
+          <div className="dialog-head">
+            <h2 id={heading}>{title}</h2>
+          </div>
+          <div className="dialog-body">{children}</div>
+          <button
+            type="button"
+            className="icon-button subtle dialog-close"
+            aria-label={m.closeDialog}
+            title={m.closeDialog}
+            disabled={!closable}
+            onClick={() => onClose()}
+          >
+            <CloseIcon />
+          </button>
+        </>
+      )}
     </dialog>
   );
 }

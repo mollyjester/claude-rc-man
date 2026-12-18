@@ -108,20 +108,54 @@ test("a file's name opens it as text", async () => {
   }
 });
 
-test("an image opens as an image", async () => {
-  // jsdom has neither of these
+test("an image opens in a viewer that moves between the folder's images, zooms and hides its controls", async () => {
+  // jsdom has neither of these; each image's URL is numbered as it is made
   const { createObjectURL, revokeObjectURL } = URL;
+  let made = 0;
   const revoked = vi.fn();
-  Object.assign(URL, { createObjectURL: () => "blob:planted", revokeObjectURL: revoked });
+  Object.assign(URL, { createObjectURL: () => `blob:${++made}`, revokeObjectURL: revoked });
   try {
-    filesApi({ [`GET ${FILES}/open`]: new Blob(["planted"], { type: "image/png" }) });
+    const entry = (name: string, image: boolean) => ({
+      ...{ name, kind: "file", size: 1, changed: NOW, target: null },
+      ...{ deletable: true, downloadable: true, image },
+    });
+    const listed = [entry("a.txt", false), entry("b.png", true), entry("c.png", true)];
+    const fake = filesApi({
+      [`GET ${FILES}`]: { ...WORK, entries: listed },
+      [`GET ${FILES}/open`]: new Blob(["planted"], { type: "image/png" }),
+    });
     const { list } = await filesOfWork();
-    await userEvent.click(within(list).getByRole("button", { name: "a.txt" }));
-    const dialog = await screen.findByRole("dialog", { name: "a.txt" });
-    const image = await within(dialog).findByRole("img", { name: "a.txt" });
-    expect(image).toHaveAttribute("src", "blob:planted");
-    await userEvent.click(within(dialog).getByRole("button", { name: m.closeDialog }));
-    expect(revoked).toHaveBeenCalledExactlyOnceWith("blob:planted");
+    await userEvent.click(within(list).getByRole("button", { name: "b.png" }));
+    const viewer = await screen.findByRole("dialog", { name: "b.png" });
+    const shown = (name: string) => within(viewer).findByRole("img", { name });
+    expect(await shown("b.png")).toHaveAttribute("src", "blob:1");
+    expect(viewer).toHaveTextContent(m.viewerCount(1, 2));
+    // Next
+    await userEvent.click(within(viewer).getByRole("button", { name: m.viewerNext }));
+    await shown("c.png");
+    expect(viewer).toHaveAccessibleName("c.png");
+    expect(fake.made("GET", `${FILES}/open`).at(-1)?.query.get("path")).toBe("work/c.png");
+    expect(revoked).toHaveBeenCalledWith("blob:1");
+    // a swipe to the right goes back
+    const image = await shown("c.png");
+    fireEvent.touchStart(image, { touches: [{ clientX: 100, clientY: 100 }] });
+    fireEvent.touchEnd(image, { touches: [], changedTouches: [{ clientX: 220, clientY: 110 }] });
+    await shown("b.png");
+    // the arrow key goes on
+    await userEvent.keyboard("{ArrowRight}");
+    await shown("c.png");
+    // zoom in and out
+    await userEvent.click(within(viewer).getByRole("button", { name: m.viewerZoomIn }));
+    expect(viewer).toHaveTextContent(m.viewerZoom(150));
+    await userEvent.click(within(viewer).getByRole("button", { name: m.viewerZoomOut }));
+    expect(viewer).toHaveTextContent(m.viewerFit);
+    // a click on the image hides the controls, another shows them again
+    await userEvent.click(await shown("c.png"));
+    expect(within(viewer).queryByRole("button", { name: m.viewerPrevious })).toBeNull();
+    await userEvent.click(await shown("c.png"));
+    await userEvent.click(within(viewer).getByRole("button", { name: m.closeDialog }));
+    expect(viewer).not.toBeInTheDocument();
+    expect(revoked).toHaveBeenLastCalledWith(`blob:${made}`);
   } finally {
     Object.assign(URL, { createObjectURL, revokeObjectURL });
   }

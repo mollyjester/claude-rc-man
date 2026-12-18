@@ -204,6 +204,17 @@ function api() {
           target: null,
           deletable: true,
           downloadable: true,
+          image: false,
+        },
+        {
+          name: "b.png",
+          kind: "file",
+          size: 1,
+          changed: 0,
+          target: null,
+          deletable: true,
+          downloadable: true,
+          image: true,
         },
       ],
       more: 0,
@@ -383,7 +394,12 @@ const OUTSIDE_FORMS: [string, Where, () => Promise<void>][] = [
   ],
 ];
 
-// Pages with a form that has nothing to type in, and what opens it.
+// The one dialog that asks nothing, and so holds no form: the image viewer, which only shows the
+// folder's images (ImageViewer in src/Files.tsx). Held to its subject below.
+const VIEWING = "viewing images";
+const SHOWS_ONLY = '[data-component="ImageViewer"]';
+
+// Pages with a form that has nothing to type in, and what opens it; and the image viewer.
 const CHOICES: [string, Where, () => Promise<void>][] = [
   [
     "removing someone",
@@ -467,6 +483,14 @@ const CHOICES: [string, Where, () => Promise<void>][] = [
       await within(await screen.findByRole("dialog", { name: "a.txt" })).findByText("planted");
     },
   ],
+  [
+    VIEWING,
+    "/?workspace=1&tab=files",
+    async () => {
+      await userEvent.click(await screen.findByRole("button", { name: "b.png" }));
+      await screen.findByRole("dialog", { name: "b.png" });
+    },
+  ],
 ];
 
 // What is wrong with the inputs under root: a validation rule of an input's own, an input of a
@@ -537,13 +561,14 @@ test("the validation check fails on a rule of an input's own, a number field, an
 // page is for, so its button is plain, beside the box that says what happens to
 // the servers. And a workspace's speed (form.speed, src/Speed.tsx), one in each row of
 // a table: its one submit is a subtle icon-only button, as every icon-only button is,
-// which it must be. Each exemption names its form and is held below to its subject.
+// which it must be. Each exemption names its form and is held below to its subject. The image
+// viewer (SHOWS_ONLY) is the one dialog with no form, since it asks for no choice.
 function hierarchyFaults(root: ParentNode): string[] {
   const named = (dialog: Element) =>
     dialog.getAttribute("aria-label") ??
     document.getElementById(dialog.getAttribute("aria-labelledby") ?? "")?.textContent;
   const formless = [...root.querySelectorAll('dialog, [role="dialog"]')]
-    .filter((dialog) => !dialog.querySelector("form"))
+    .filter((dialog) => !dialog.querySelector("form") && !dialog.matches(SHOWS_ONLY))
     .map((dialog) => `${named(dialog)}: a dialog with no form`);
   const forms = [...root.querySelectorAll("form")].flatMap((form) => {
     if (form.matches("header form.sign-out")) return [];
@@ -610,6 +635,10 @@ test.each([...PAGES, ...CHOICES])(
       expect(submits.length).toBeGreaterThan(0);
       for (const submit of submits) expect(submit).toHaveClass("danger");
       expect(document.querySelectorAll("form button.primary")).toHaveLength(0);
+    } else if (page === VIEWING) {
+      const viewer = screen.getByRole("dialog");
+      expect(viewer).toHaveAttribute("data-component", "ImageViewer");
+      expect(viewer.querySelectorAll("form, button.primary, button.danger")).toHaveLength(0);
     } else if (page === SUBTLE_SUBMIT) {
       const main = document.querySelector("main")!;
       expect(main.querySelectorAll("form.speed").length).toBeGreaterThan(0);
@@ -666,7 +695,7 @@ test("the opener check fails on a plain, primary or danger button, or none", () 
   expect(openerFaults(undefined)).toEqual(["nothing opened it"]);
 });
 
-test("the leading check fails on a form with no leading button and a dialog with no form, and exempts only the header's sign-out and a workspace's speed", async () => {
+test("the leading check fails on a form with no leading button and a dialog with no form, and exempts only the header's sign-out, a workspace's speed and the image viewer", async () => {
   const root = document.createElement("div");
   root.innerHTML =
     '<form><button type="submit" class="primary">Save</button><button type="button">Cancel</button></form>';
@@ -708,6 +737,12 @@ test("the leading check fails on a form with no leading button and a dialog with
     expect(hierarchyFaults(holder)).toHaveLength(1);
   }
   expect(PAGES.map(([page]) => page)).toContain(SUBTLE_SUBMIT);
+  // and the image viewer's: a dialog with no form passes only as the viewer, which is opened
+  root.innerHTML = '<dialog aria-label="b.png" data-component="ImageViewer"></dialog>';
+  expect(hierarchyFaults(root)).toEqual([]);
+  root.firstElementChild?.setAttribute("data-component", "OpenDialog");
+  expect(hierarchyFaults(root)).toEqual(["b.png: a dialog with no form"]);
+  expect(CHOICES.map(([page]) => page)).toContain(VIEWING);
   // every form named as leading with danger is one of those checked
   const pages = [...PAGES, ...CHOICES].map(([page]) => page);
   for (const page of [...DESTRUCTIVE, ...DANGER_IN_PLACE]) expect(pages).toContain(page);

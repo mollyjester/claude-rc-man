@@ -1175,7 +1175,7 @@ function ContainersCard({
                       />
                     );
                   })}
-                  <td className="tools" {...ROLE.cell}>
+                  <td className="tools named" data-label={m.speed} {...ROLE.cell}>
                     {/* the server refuses the speed of a workspace being deleted */}
                     {c.state !== "deleting" && (
                       <Speed person={c.person} workspace={c} speed={c.speed} onSaid={setSaid} />

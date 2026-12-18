@@ -55,7 +55,7 @@ before.
   with what its container uses, in the same columns. A workspace its person or an
   administrator stopped is shown as Stopped (see
   [Stopping and starting a workspace](workspaces.md#stopping-and-starting-a-workspace)). Its
-  last column, **Speed**, sets how far the workspace is slowed down, as on **All workspaces**
+  last column, **Speed (×)**, sets how far the workspace is slowed down, as on **All workspaces**
   (see [Stopping or slowing someone's workspace](users.md#stopping-or-slowing-someones-workspace)),
   for every workspace but one being deleted: what it was set to is said under the table's
   heading.

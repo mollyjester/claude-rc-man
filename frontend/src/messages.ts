@@ -122,6 +122,8 @@ export const m = {
   // Stopping a workspace, from its Container card or, for an administrator, from All workspaces,
   // and starting it again.
   stopWorkspace: "Stop workspace",
+  // Its name for assistive technology, which tells one row's Stop from another's.
+  stopWorkspaceOf: (name: string) => `Stop workspace ${name}`,
   stopWorkspaceBusy: "Stopping…",
   startWorkspace: "Start workspace",
   startWorkspaceBusy: "Starting…",
@@ -228,6 +230,17 @@ export const m = {
   filesOpenCut:
     "The file could not be read whole. It may have changed, or the workspace may not be allowed to read it.",
   filesOpenNoImage: "This image cannot be shown. Download it instead.",
+  // The image viewer, over the whole screen: which of the folder's images is shown, as seen and
+  // as said once it changes, its controls, and the zoom level, the first fitted to the screen.
+  viewerCount: (at: number, of: number) => `${at} of ${of}`,
+  viewerAt: (name: string, at: number, of: number) => `${name}, ${at} of ${of}`,
+  viewerFit: "Fit",
+  viewerPrevious: "Previous image",
+  viewerNext: "Next image",
+  viewerZoomIn: "Zoom in",
+  viewerZoomOut: "Zoom out",
+  viewerZoom: (percent: number) => `${percent}%`,
+  viewerNoImage: "This image cannot be shown. Download it from its row instead.",
   filesTooBig: (name: string, size: string, limit: string) =>
     `${name} is ${size}. Folders up to ${limit} can be downloaded.`,
   filesUnreadable: (name: string, path: string) =>
@@ -644,8 +657,9 @@ export const m = {
   everyoneClaudeVersion: "Claude version",
 
   // A workspace's speed, set by an administrator on All workspaces and on Monitor: the part of
-  // the CPU it may use that it is given, 1 being all of it.
-  speed: "Speed",
+  // the CPU it may use that it is given, 1 being all of it; its column's heading, which also names
+  // the field on a phone, says it is a multiple.
+  speed: "Speed (×)",
   speedOf: (workspace: string) => `Speed of ${workspace}`,
   speedSetOf: (workspace: string) => `Set speed of ${workspace}`,
   // What came of it, with the CPU its slice is given in cores, as the server answered.

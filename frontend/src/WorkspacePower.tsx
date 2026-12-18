@@ -4,13 +4,14 @@ import { type ApiError, api } from "./api";
 import { m } from "./messages";
 import { asApiError, ProblemView } from "./ProblemView";
 
-// Stop workspace: a button, offered where the server says the workspace may be stopped now
-// (`offered`), and shown waiting, Stopping…, while a Stop is under way (`underway`, or this
-// request), through `aria-disabled` and a guard, so that it keeps focus and a second press sends
-// nothing. It acts at once, without asking; a refusal, or a container that did not stop, is shown
-// beside it until the workspace's state changes after it, and the list read again (`onFailed`).
-// Its owner's panel and an administrator's row on All workspaces show it, each given the answer
-// as it shows a workspace (T). Once it is done the button goes, so focus goes to `focusAfter`.
+// Stop workspace: a button, named with the workspace's name, offered where the server says the
+// workspace may be stopped now (`offered`), and shown waiting, Stopping…, while a Stop is under
+// way (`underway`, or this request), through `aria-disabled` and a guard, so that it keeps focus
+// and a second press sends nothing. It acts at once, without asking; a refusal, or a container
+// that did not stop, is shown beside it until the workspace's state changes after it, and the
+// list read again (`onFailed`). Its owner's panel and an administrator's row on All workspaces
+// show it, each given the answer as it shows a workspace (T). Once it is done the button goes,
+// so focus goes to `focusAfter`.
 export function WorkspacePower<T>({
   workspace,
   offered,
@@ -74,7 +75,12 @@ export function WorkspacePower<T>({
   return (
     <>
       {(offered || waiting) && (
-        <button type="button" aria-disabled={waiting} onClick={act}>
+        <button
+          type="button"
+          aria-label={waiting ? undefined : m.stopWorkspaceOf(workspace.name)}
+          aria-disabled={waiting}
+          onClick={act}
+        >
           {waiting ? m.stopWorkspaceBusy : m.stopWorkspace}
         </button>
       )}

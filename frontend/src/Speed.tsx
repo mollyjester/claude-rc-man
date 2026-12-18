@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from "react";
 
 import { type ApiError, api } from "./api";
-import { GaugeIcon } from "./Icons";
+import { CheckIcon } from "./Icons";
 import { m } from "./messages";
 import { asApiError, ProblemView, useFieldErrors } from "./ProblemView";
 
@@ -9,16 +9,17 @@ import { asApiError, ProblemView, useFieldErrors } from "./ProblemView";
 // people.py): the speed set and the CPU the workspace's slice is given, in cores, both as text.
 export type SpeedSet = { speed: string; cpu: string };
 
-// A workspace's speed, for an administrator, on All workspaces and in Monitor's Containers: a
-// field filled with its speed and an icon button that sets it, sent as typed for the server to
-// judge; Enter sets it too. While it is sent the button says so through `aria-disabled` and a
-// guard, its icon turning, so that it keeps focus. What came of it goes to `onSaid`, for the
-// status line of the card or the page that shows it, which is emptied as a set starts; a refusal
-// is shown under the field. What is typed is kept here, by the workspace this form is keyed by,
-// so that a new answer from the server, as Monitor reads every few seconds, never takes it away;
-// once set, the field shows the speed answered. Once the page reads a speed other than the one
-// read when it was typed or set, the field follows the page's. Its button is subtle, as every
-// icon-only button is, the one form whose submit is not primary (src/forms.test.tsx).
+// A workspace's speed, for an administrator, on All workspaces and in Monitor's Containers, in a
+// column headed as a multiple (m.speed): a field filled with its speed and a check-mark icon
+// button that sets it, sent as typed for the server to judge; Enter sets it too. While it is sent
+// the button says so through `aria-disabled` and a guard, its icon turning, so that it keeps
+// focus. What came of it goes to `onSaid`, for the status line of the card or the page that shows
+// it, which is emptied as a set starts; a refusal is shown under the field. What is typed is kept
+// here, by the workspace this form is keyed by, so that a new answer from the server, as Monitor
+// reads every few seconds, never takes it away; once set, the field shows the speed answered.
+// Once the page reads a speed other than the one read when it was typed or set, the field follows
+// the page's. Its button is subtle, as every icon-only button is, the one form whose submit is
+// not primary (src/forms.test.tsx).
 export function Speed({
   person,
   workspace,
@@ -80,7 +81,7 @@ export function Speed({
           title={m.speedSetOf(workspace.name)}
           aria-disabled={busy}
         >
-          <GaugeIcon />
+          <CheckIcon />
         </button>
       </form>
       {fields.message("speed")}

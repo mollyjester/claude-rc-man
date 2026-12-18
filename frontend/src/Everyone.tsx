@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ApiError, api } from "./api";
-import { MessageBar } from "./MessageBar";
+import { type ApiError, api } from "./api";
 import { m } from "./messages";
 import { asApiError, ProblemView } from "./ProblemView";
 import { POWERING, StateBadge, WorkspaceStateBadge } from "./Servers";
@@ -38,7 +37,7 @@ const rowsOf = (people: Person[]): Row[] =>
 
 // A workspace's state as this page shows it, as a pill: while it is not ready, that; while it is
 // being stopped or started, that; once it is ready, its server's state, or that it has none. Why
-// its server could not be read is said in its place.
+// its server could not be read is said in its place, as a problem's pill.
 function StateOf({ workspace }: { workspace: Workspace }) {
   const { state, server, stopping } = workspace;
   // the entry says whether it is being stopped; that it is being started, its server's code
@@ -47,7 +46,7 @@ function StateOf({ workspace }: { workspace: Workspace }) {
     return <WorkspaceStateBadge workspace={{ state, stopping, starting }} />;
   const error = workspace.server_error;
   if (error && !POWERING.includes(error.code))
-    return <ProblemView error={new ApiError(0, error.code, error.title)} />;
+    return <span className="badge badge-problem">{error.title}</span>;
   if (error) return null;
   if (server) return <StateBadge state={server.state} />;
   return <span className="badge badge-stopped">{m.everyoneNoServer}</span>;
@@ -95,7 +94,7 @@ function WorkspaceRow({
       </td>
       <Value label={m.sessionName} value={row.server?.session_name ?? null} />
       <Value label={m.everyoneClaudeVersion} value={row.claude_version} />
-      <td className="tools" {...ROLE.cell}>
+      <td className="tools named" data-label={m.speed} {...ROLE.cell}>
         {/* the server refuses the speed of a workspace being deleted */}
         {row.state !== "deleting" && (
           <Speed person={row.person} workspace={row} speed={row.speed} onSaid={onSaid} />
@@ -116,7 +115,8 @@ function WorkspaceRow({
 }
 
 // All workspaces, for administrators: every person's workspaces as one grid, to stop one or set
-// its speed; what came of a speed set is said in the page's status line.
+// its speed; what came of a speed set is said in the card's status line, as Monitor's
+// Containers card says it.
 export function Everyone() {
   const [people, setPeople] = useState<Person[] | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
@@ -154,23 +154,19 @@ export function Everyone() {
 
   const rows = people === null ? null : rowsOf(people);
   return (
-    <section>
+    <section className="cards">
       <div className="page-head">
         <h1>{m.everyoneTitle}</h1>
       </div>
       <p className="page-intro muted">{m.everyoneIntro}</p>
-      {/* there before it says anything, so that what it says is announced */}
-      <div role="status">
-        {said && (
-          <MessageBar kind="success">
-            <p>{said}</p>
-          </MessageBar>
-        )}
-      </div>
       <ProblemView error={error} />
       {rows === null && !error && <p>{m.loading}</p>}
       {rows !== null && (
         <div className="card flush">
+          {/* there before it says anything, so that what it says is announced */}
+          <p role="status" className="card-status">
+            {said}
+          </p>
           {rows.length === 0 ? (
             <p className="card-empty muted">{m.everyoneNone}</p>
           ) : (
