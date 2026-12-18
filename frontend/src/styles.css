@@ -100,6 +100,12 @@
   --backdrop: rgba(0, 0, 0, 0.4);
   --screen-bg: #111827;
   --screen-fg: #e5e7eb;
+  /* the image viewer's, the same in both schemes: an image on true black, its controls white on
+     a dark veil over it, and a veil a little lighter under a control pointed at */
+  --viewer-bg: #000000;
+  --viewer-fg: #ffffff;
+  --viewer-veil: rgba(0, 0, 0, 0.6);
+  --viewer-veil-hover: rgba(48, 48, 48, 0.8);
   /* the Terminal tab's colours, which src/terminalTheme.ts reads into xterm.js */
   --terminal-bg: #fafafa;
   --terminal-fg: #242424;
@@ -1601,6 +1607,157 @@ button.entry-name::after {
   height: auto;
   margin: 0 auto;
 }
+/* The image viewer (ImageViewer in src/Files.tsx), a bare dialog over the whole screen at every
+   width: the image on black, fitted to the stage, or zoomed in it as a box that scrolls; over it
+   the controls, round, white on a dark veil, each a finger's size, kept off the screen's edges
+   (and off a notch, by env(safe-area-inset-*), where the page is ever drawn under one), and
+   fading in as they are shown. Focus is drawn in white ringed with black, seen on any image. A
+   finger moves the page up and down or pinches it while the image is fitted, since a swipe
+   sideways is the viewer's; once it is zoomed, a finger moves the image every way. */
+dialog.dialog.viewer {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: var(--viewer-bg);
+  color: var(--viewer-fg);
+  box-shadow: none;
+}
+/* the dialog takes focus only so that its keys reach it; it is not a control */
+dialog.dialog.viewer:focus {
+  outline: none;
+}
+dialog.dialog.viewer :focus-visible {
+  outline-color: var(--viewer-fg);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px var(--viewer-bg);
+}
+.viewer-stage {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y pinch-zoom;
+  -webkit-tap-highlight-color: transparent;
+}
+.viewer-stage.zoomed {
+  touch-action: pan-x pan-y pinch-zoom;
+}
+.viewer-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* "Opening…", or why the image is not shown, in the middle of the stage */
+.viewer-said {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  height: 100%;
+  margin: 0;
+  padding: var(--space-6);
+}
+/* The controls lie over the stage, which a tap on anything but a control still reaches. */
+.viewer-controls {
+  position: absolute;
+  inset: max(var(--space-3), env(safe-area-inset-top))
+    max(var(--space-3), env(safe-area-inset-right)) max(var(--space-3), env(safe-area-inset-bottom))
+    max(var(--space-3), env(safe-area-inset-left));
+  pointer-events: none;
+  animation: viewer-shown 150ms ease-out;
+}
+@keyframes viewer-shown {
+  from {
+    opacity: 0;
+  }
+}
+.viewer-controls > *,
+.viewer-zoom > * {
+  pointer-events: auto;
+}
+/* its name and which it is, at the top left, as far as Close */
+.viewer-title {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: calc(100% - var(--touch) - var(--space-3));
+  height: var(--touch);
+  margin: 0;
+  padding: 0 var(--space-4);
+  border-radius: calc(var(--touch) / 2);
+  background: var(--viewer-veil);
+  color: var(--viewer-fg);
+}
+.viewer-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.viewer-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+dialog.dialog.viewer button.viewer-button {
+  width: var(--touch);
+  height: var(--touch);
+  padding: 0;
+  border-color: transparent;
+  border-radius: var(--radius-pill);
+  background: var(--viewer-veil);
+  color: var(--viewer-fg);
+}
+.viewer-close {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+.viewer-side {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.viewer-side.previous {
+  left: 0;
+}
+.viewer-side.next {
+  right: 0;
+}
+/* zoom out, the level and zoom in, one pill at the foot */
+.viewer-zoom {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  display: flex;
+  transform: translateX(-50%);
+}
+dialog.dialog.viewer .viewer-zoom > button.viewer-button:first-child {
+  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+}
+dialog.dialog.viewer .viewer-zoom > button.viewer-button:last-child {
+  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+}
+.viewer-level {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 3.5rem;
+  background: var(--viewer-veil);
+  color: var(--viewer-fg);
+  font-variant-numeric: tabular-nums;
+}
 .entry-meta {
   display: flex;
   flex: none;
@@ -2599,11 +2756,12 @@ dl.monitor-figures {
 .monitor-host-body dd > .bar {
   padding-block: var(--space-1);
 }
-/* The Containers table: each figure's column as narrow as its widest text, its bars as wide; its
-   heading a button that sorts by it, drawn as the heading's words. */
+/* The Containers table: each figure's column as narrow as its widest text, on one line, its bars
+   as wide; its heading a button that sorts by it, drawn as the heading's words. */
 .monitor-containers th.number,
 .monitor-containers td.number {
   width: 1%;
+  white-space: nowrap;
 }
 .monitor-containers td.number > .bar {
   padding-block: var(--space-1);
@@ -3149,6 +3307,10 @@ td.result-failed {
   button.subtle.terminal-keys-button.holding:hover {
     background: var(--accent-soft);
   }
+  dialog.dialog.viewer button.viewer-button:not([aria-disabled="true"]):hover {
+    background: var(--viewer-veil-hover);
+    color: var(--viewer-fg);
+  }
 }
 
 /* With a mouse a row's trash button is shown on the row pointed at, the selected row and the row
@@ -3185,6 +3347,9 @@ td.result-failed {
 
 @media (prefers-reduced-motion: reduce) {
   .spinning .icon {
+    animation: none;
+  }
+  .viewer-controls {
     animation: none;
   }
 }
@@ -3580,6 +3745,20 @@ td.result-failed {
     order: 4;
     width: auto;
     padding-top: var(--space-1);
+  }
+  /* the speed's field named by its column before it, as a value is, a refusal under both */
+  .card.flush table.stacked td.tools.named {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  table.stacked td.tools.named::before {
+    font-size: var(--text-small);
+    color: var(--muted);
+  }
+  table.stacked td.tools.named > :not(form) {
+    flex-basis: 100%;
   }
   .card.flush table.stacked.everyone td.row-actions {
     position: static;

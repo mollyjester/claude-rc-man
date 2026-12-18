@@ -91,8 +91,8 @@ test("every workspace is a row of the grid, by owner then name, with its owner, 
   ]);
   expect(within(row("beta")).getByRole("textbox", { name: m.speedOf("beta") })).toHaveValue("0.5");
   expect(within(row("delta")).getByText(m.workspaceStates.creating)).toBeInTheDocument();
-  expect(within(row("epsilon")).getByRole("alert")).toHaveTextContent(
-    "planted: the server could not be read",
+  expect(within(row("epsilon")).getByText("planted: the server could not be read")).toHaveClass(
+    "badge-problem",
   );
 });
 
@@ -114,7 +114,9 @@ test("an administrator stops a workspace from its row, focus going to its name, 
   renderApp("/admin/workspaces");
   await grid();
 
-  await userEvent.click(within(row("alpha")).getByRole("button", { name: m.stopWorkspace }));
+  await userEvent.click(
+    within(row("alpha")).getByRole("button", { name: m.stopWorkspaceOf("alpha") }),
+  );
   await waitFor(() => expect(fake.made("POST", "/api/workspaces/1/stop")).toHaveLength(1));
   expect(await within(row("alpha")).findByText(m.workspaceStates.halted)).toBeInTheDocument();
   await waitFor(() => expect(within(row("alpha")).getAllByRole("cell")[0]).toHaveFocus());

@@ -10,6 +10,10 @@ const STYLES = readFileSync(resolve(__dirname, "styles.css"), "utf-8");
 const SAME_IN_DARK: Record<string, string> = {
   "--screen-bg": "a server's screen is shown as a terminal shows it, dark in both",
   "--screen-fg": "a server's screen is shown as a terminal shows it, dark in both",
+  "--viewer-bg": "an image is shown on black in both, as a photo viewer shows it",
+  "--viewer-fg": "the image viewer's controls are white over the image in both",
+  "--viewer-veil": "the image viewer's controls are on a dark veil over the image in both",
+  "--viewer-veil-hover": "the image viewer's control pointed at, over the image in both",
 };
 
 const COLOUR = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(/;

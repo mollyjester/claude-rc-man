@@ -560,10 +560,12 @@ not):
 
 - `GET ?path=` lists a folder: `{path, entries, more, now}`, and at the top `reserved` too, the
   names `Layout.hidden` gives, which are never listed and which an upload there is refused. Each
-  entry is `{name, kind, size, changed, target, deletable, downloadable}`: `deletable` is false for
-  the work folder (`Layout.kept`), `downloadable` for what is neither a file, a folder nor a link to
-  either, and both for a name that cannot be sent back as it is, not UTF-8 or refused by
-  `rules.FILE_NAME`; `kind` is `folder`, `file`, `link` or `other`;
+  entry is `{name, kind, size, changed, target, deletable, downloadable, image}`: `deletable` is
+  false for the work folder (`Layout.kept`), `downloadable` for what is neither a file, a folder
+  nor a link to either, and both for a name that cannot be sent back as it is, not UTF-8 or refused
+  by `rules.FILE_NAME`; `image` says whether a file, or a link to one, opens as an image, judged by
+  `files.image_type` as opening it judges, on the name a link resolves to, which `files.LIST`
+  prints after each entry's fields; `kind` is `folder`, `file`, `link` or `other`;
   `size` is a file's only; `changed` and `now` are seconds since the epoch by the workspace's
   clock; `target` is a link's, `folder`, `file` or `other`, and null where it cannot be reached
   or is not there. Folders, and links to folders, come first, then the rest, each by name; at
@@ -637,8 +639,9 @@ closed, which ends the stream in the workspace, also when the browser goes away.
 **Opening.** A read that only shows something is not audited, and opening a file is one; but what
 it sends has left the workspace, so the route is bounded instead (`opened` in `routers/files.py`):
 it can send only text within `open_text_limit_kb`, or a file whose name ends as an image's does
-(`files.IMAGE_TYPES`), whatever its size and whatever it holds. The name judged is the one the path
-resolved to (`Kind.image`), never a link's. The path is resolved again as the stream starts, and may
+(`files.IMAGE_TYPES`, through `files.image_type`, which the listing's `image` uses too), whatever
+its size and whatever it holds. The name judged is the one the path resolved to (`Kind.image`),
+never a link's. The path is resolved again as the stream starts, and may
 lead elsewhere by then, so `files.OPEN` opens the file first and then holds the path `realpath`
 finds for what it opened to the ending that was judged, and to the volume and its hidden folders,
 before it sends what it opened; one that does not match cuts the answer. `realpath` takes the name

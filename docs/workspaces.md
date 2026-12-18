@@ -409,9 +409,19 @@ of its own files; **Shared** works all the while, whether or not the workspace h
   [limit on text](service-settings.md#files) an administrator set; a larger one is not
   shown, and the tab gives the limit. A link is judged by the name of the file it leads to. Web pages and
   SVG drawings are shown as their source, never run or drawn. Text is read as UTF-8, so a file in
-  another encoding, or one that is no text, looks garbled. An image is held in your browser's memory
-  while it is open: a very large one may be more than a phone can hold. **Download** under what is
-  shown closes it and downloads the file.
+  another encoding, or one that is no text, looks garbled. **Download** under a text shown closes it
+  and downloads the file. An image is held in your browser's memory while it is open: a very large
+  one may be more than a phone can hold.
+- Viewing images. An image opens over the whole screen, on black, fitted to it, among the images
+  of the folder as it was listed when you opened it. Its controls are shown as it opens, and a tap
+  or a click on the image hides or shows them: its name and which of how many it is, Close, the
+  previous and next images at the sides, and zoom out and in with the zoom between, **Fit** or
+  a percentage up to 400%. Swipe sideways, or press the left and right arrow keys, to go to the
+  previous or next image; past the last there is no going round to the first, nor back from the
+  first to the last. `+` or `=` zooms in, `-` out and `0` back to fitted. A zoomed image scrolls
+  as a page does, with a finger, the mouse's wheel or the arrow keys, and swiping does not change
+  the image until it is fitted again; going to another image fits it. Escape closes it. The viewer
+  has no Download: download an image from its row.
 - Downloading. A file downloads as it is, a folder as a zip of its name, with its links kept
   as links and never followed. Several entries ticked download together as one zip, named after the
   folder they are in (`docs-selection.zip`), which unzips to the entries themselves; a link among
@@ -809,14 +819,15 @@ its name; a person with no workspace is not listed. Each row has the workspace's
 name, its owner, its device name, its state — the workspace's while it is not
 ready, and otherwise its server's, or that it has none — its session's name, as
 each person's own Workspaces page shows them, the Claude Code version a running
-server runs, and its **Speed**. **Stop workspace** is offered where the workspace
+server runs, and its **Speed (×)**. **Stop workspace** is offered where the workspace
 may be stopped now: it acts at once, as the person's own does, and says
 **Stopping…** while it runs (see
 [Stopping and starting a workspace](#stopping-and-starting-a-workspace)). Only the person a
 workspace belongs to can start it again or act on it otherwise. A workspace whose
-server rcman could not read is shown with the reason, and everything else is listed as usual.
+server rcman could not read has the reason in its state's place, and everything else is listed as
+usual.
 
-A workspace's **Speed**, 1 where it is not slowed, sets how far it is slowed down, as the
+A workspace's **Speed (×)**, 1 where it is not slowed, sets how far it is slowed down, as the
 **Containers** table of the [Monitor](monitor.md) page does: what it is, and what it slows, is in
 [Stopping or slowing someone's workspace](users.md#stopping-or-slowing-someones-workspace).
 Its owner's Workspaces page does not show it.

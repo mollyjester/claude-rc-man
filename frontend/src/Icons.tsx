@@ -45,15 +45,6 @@ export const RefreshIcon = () => (
   </Icon>
 );
 
-// A speedometer: a dial open at its foot, its needle turned towards fast from its hub.
-export const GaugeIcon = () => (
-  <Icon>
-    <path d="M2.8 12.5A6 6 0 1 1 13.2 12.5" />
-    <path d="M8.7 8.8 11 6.5" />
-    <circle cx="8" cy="9.5" r="1" />
-  </Icon>
-);
-
 export const UpIcon = () => (
   <Icon>
     <path d="M8 13V3M4.5 6.5 8 3l3.5 3.5" />
@@ -83,6 +74,27 @@ export const TrashIcon = () => (
 export const BackIcon = () => (
   <Icon>
     <path d="M10 3 5 8l5 5" />
+  </Icon>
+);
+
+// A chevron pointing right, BackIcon turned round: the image after.
+export const NextIcon = () => (
+  <Icon>
+    <path d="m6 3 5 5-5 5" />
+  </Icon>
+);
+
+// A magnifying glass with a plus in it, and one with a minus.
+export const ZoomInIcon = () => (
+  <Icon>
+    <circle cx="7" cy="7" r="4.5" />
+    <path d="m10.5 10.5 3.5 3.5M7 5v4M5 7h4" />
+  </Icon>
+);
+export const ZoomOutIcon = () => (
+  <Icon>
+    <circle cx="7" cy="7" r="4.5" />
+    <path d="m10.5 10.5 3.5 3.5M5 7h4" />
   </Icon>
 );
 

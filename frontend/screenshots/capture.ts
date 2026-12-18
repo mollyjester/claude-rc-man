@@ -260,7 +260,13 @@ const SRC = {
       target: null,
     },
     { name: "secrets", kind: "link", size: null, changed: FILES_NOW - 600, target: null },
-  ].map((e) => ({ target: null, deletable: true, downloadable: e.name !== "secrets", ...e })),
+  ].map((e) => ({
+    target: null,
+    deletable: true,
+    downloadable: e.name !== "secrets",
+    image: false,
+    ...e,
+  })),
   more: 0,
   now: FILES_NOW,
 };
@@ -274,7 +280,7 @@ const SHARED_TOP = {
     { name: "api-export.json", kind: "file", size: 2_100_000, changed: FILES_NOW - 3600 },
     { name: "meeting-notes.txt", kind: "file", size: 8300, changed: FILES_NOW - 86400 },
     { name: "widget.bundle", kind: "file", size: 14_000_000, changed: FILES_NOW - 1200 },
-  ].map((e) => ({ target: null, deletable: true, downloadable: true, ...e })),
+  ].map((e) => ({ target: null, deletable: true, downloadable: true, image: false, ...e })),
   more: 0,
   now: FILES_NOW,
   reserved: [],
@@ -330,12 +336,14 @@ const OPENED_TEXT = [
   "",
 ].join("\n");
 
-// The file `name` of the Files tab's folder opened, its bytes planted as the server sends them.
+// The file `name` of the Files tab's folder opened, its bytes planted as the server sends them,
+// beside the `others` the folder lists, each as an image where `image` says so.
 const openedFile =
-  (name: string, contentType: string, body: string | Buffer): Opens =>
+  (name: string, contentType: string, body: string | Buffer, others: string[] = []): Opens =>
   async (page, path, id) => {
-    const entry = { ...SRC.entries[3], name };
-    await filesTab("work/src", { ...SRC, entries: [entry] }, name, async (page, id) => {
+    const image = contentType.startsWith("image/");
+    const entries = [name, ...others].map((n) => ({ ...SRC.entries[3], name: n, image }));
+    await filesTab("work/src", { ...SRC, entries }, name, async (page, id) => {
       await page.route(
         (url) => url.pathname === `/api/workspaces/${id}/files/open`,
         (route) => route.fulfill({ contentType, body }),
@@ -649,7 +657,7 @@ const STATES: Record<string, State> = {
     window: true,
     opens: openedFile("App.tsx", "text/plain; charset=utf-8", OPENED_TEXT),
   },
-  // a file opened as an image: the app's own icon
+  // an image opened in the viewer, the first of the folder's two: the app's own icon
   "files-open-image": {
     pages: ["/"],
     window: true,
@@ -657,6 +665,7 @@ const STATES: Record<string, State> = {
       "logo.png",
       "image/png",
       readFileSync(new URL("../public/icons/icon-512.png", import.meta.url)),
+      ["logo-maskable.png"],
     ),
   },
   // files dragged over the folder

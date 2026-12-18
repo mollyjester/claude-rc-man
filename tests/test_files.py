@@ -215,7 +215,11 @@ def test_text_over_the_limit_is_not_opened_and_an_image_of_any_size_is(app, clie
     for name in ("long.txt", "photo.PNG"):
         (work / name).write_bytes(bytes(1001))
     (work / "link.png").symlink_to("long.txt")
+    (work / "pic").symlink_to("photo.PNG")
     put_settings(client, open_text_limit_kb=1)
+    r = client.get(files_of(made), params={"path": "work"}, headers=as_user(ALICE))
+    listed = {e["name"]: e["image"] for e in r.json()["entries"]}
+    assert listed == {"long.txt": False, "photo.PNG": True, "link.png": False, "pic": True}
 
     def opened(name: str):
         params = {"path": f"work/{name}"}

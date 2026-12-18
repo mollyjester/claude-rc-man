@@ -811,7 +811,7 @@ test("Stop is sent at once, and once; the stopped workspace says so where it is 
   const card = await containerCard();
 
   // Pressed, it stops at once, says it is stopping, and a second press sends nothing more.
-  await userEvent.click(await card.findByRole("button", { name: m.stopWorkspace }));
+  await userEvent.click(await card.findByRole("button", { name: m.stopWorkspaceOf("alpha") }));
   const stopping = await card.findByRole("button", { name: m.stopWorkspaceBusy });
   expect(stopping).toHaveAttribute("aria-disabled", "true");
   await userEvent.click(stopping);
@@ -829,7 +829,7 @@ test("Stop is sent at once, and once; the stopped workspace says so where it is 
   expect(serverCard.getByText(m.serverPower.workspace_stopped)).toBeInTheDocument();
   expect(serverCard.queryByRole("alert")).toBeNull();
   expect((await portsCard()).getByText(m.portsPower.workspace_stopped)).toBeInTheDocument();
-  expect(opened.queryByRole("button", { name: m.stopWorkspace })).toBeNull();
+  expect(opened.queryByRole("button", { name: m.stopWorkspaceOf("alpha") })).toBeNull();
   await userEvent.click(await tab(m.tabTerminal));
   expect(opened.getByText(m.terminalPower.workspace_stopped)).toBeInTheDocument();
   expect(sockets()).toEqual([]); // no terminal is asked of a stopped workspace

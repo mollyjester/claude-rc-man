@@ -96,7 +96,8 @@ printf '%s\\0%s\\0%s\\0%s' "$kind" "$volume" "$p" "$size";
 # A folder's entries, but those hidden at the top: the container's time now, and 1 at the top or
 # 0 below it; then, folders first and at most $1 of them, each entry's name, then its raw mode,
 # size, time changed and, for a link, what its target is (folder, file, other; out where it
-# cannot be reached or is not there), each followed by a NUL; last, how many more were left out.
+# cannot be reached or is not there), then the name a link to a file reached resolves to, empty
+# for any other entry, each followed by a NUL; last, how many more were left out.
 LIST = (
     RESOLVE
     + """cap=$1;
@@ -112,14 +113,14 @@ for pass in folders others; do
     if [ -d "$e" ]; then [ $pass = folders ] || continue; else [ $pass = others ] || continue; fi;
     if [ $shown -ge "$cap" ]; then more=$((more + 1)); continue; fi;
     s=$(@STAT@ -c '%f %s %Y' "./$e" 2>/dev/null) || continue;
-    t=-;
+    t=- n=;
     if [ -L "$e" ]; then
       t=out;
       if [ -e "$e" ] && r=$(@REALPATH@ "$p/$e" 2>/dev/null) && reachable "$r"; then
-        if [ -d "$e" ]; then t=folder; elif [ -f "$e" ]; then t=file; else t=other; fi;
+        if [ -d "$e" ]; then t=folder; elif [ -f "$e" ]; then t=file n=${r##*/}; else t=other; fi;
       fi;
     fi;
-    printf '%s\\0%s %s\\0' "$e" "$s" "$t";
+    printf '%s\\0%s %s\\0%s\\0' "$e" "$s" "$t" "$n";
     shown=$((shown + 1));
   done;
 done;
@@ -218,6 +219,15 @@ IMAGE_TYPES = {
     ".webp": "image/webp",
 }
 TEXT_TYPE = "text/plain; charset=utf-8"
+
+
+def image_type(name: str) -> tuple[str, str] | None:
+    """Whether the file named so opens as an image: the ending that says so, as the name has it,
+    and the type it is sent as (``IMAGE_TYPES``); none for a text."""
+    ending = posixpath.splitext(name)[1]
+    media = IMAGE_TYPES.get(ending.lower())
+    return None if media is None else (ending, media)
+
 
 # A folder looked through before it downloads, from the volume: $1 the limit in bytes, 0 for
 # none, $2 the seconds each of find and du may take, after which it is killed (TIMED_OUT), and the
@@ -436,11 +446,8 @@ class Kind:
         return f"{name}.zip" if self.kind == "folder" else name
 
     def image(self) -> tuple[str, str] | None:
-        """Where it is opened as an image, by the name it resolved to: the ending that says so,
-        as the name has it, and the type it is sent as (``IMAGE_TYPES``)."""
-        ending = posixpath.splitext(self.path)[1]
-        media = IMAGE_TYPES.get(ending.lower())
-        return None if media is None else (ending, media)
+        """Where it is opened as an image, by the name it resolved to (``image_type``)."""
+        return image_type(self.path)
 
     def selection_name(self, layout: Layout) -> str:
         """What a zip of entries chosen of this folder is saved as, told apart from the whole
@@ -469,6 +476,15 @@ class Entry:
     # Whether the name can be sent back as it is: UTF-8, and one a request may hold.
     passable: bool = True
     deletable: bool = False  # and not a name kept at the top
+    resolved: str = ""  # the name a link to a file that can be reached resolves to
+
+    @property
+    def image(self) -> bool:
+        """Whether it opens as an image: a file, or a link to one, whose name, the one the link
+        resolves to for a link, ends as an image's (``image_type``), as opening it judges."""
+        if not self.downloadable or self.is_folder:
+            return False
+        return image_type(self.resolved or self.name) is not None
 
     @property
     def is_folder(self) -> bool:
@@ -514,7 +530,7 @@ def parse_listing(out: bytes, layout: Layout) -> Listing:
     """What ``LIST`` printed."""
     now, top, *records, more = out.split(b"\0")
     entries = []
-    for name, fields in zip(records[::2], records[1::2], strict=True):
+    for name, fields, resolved in zip(records[::3], records[1::3], records[2::3], strict=True):
         mode, size, changed, target = fields.split(b" ")
         kind = _kind(int(mode, 16))
         passable = _passable(name)
@@ -528,6 +544,7 @@ def parse_listing(out: bytes, layout: Layout) -> Listing:
                 target=None if target in (b"-", b"out") else target.decode(),
                 passable=passable,
                 deletable=passable and not kept,
+                resolved=text(resolved),
             )
         )
     entries.sort(key=lambda e: (not e.is_folder, e.name))

@@ -78,10 +78,11 @@ recorded in the audit trail as the administrator's. Only its owner can start it 
 on its server; besides stopping and slowing it, an administrator can only set its
 [limits](#limits).
 
-An administrator can also slow a workspace down by setting its **Speed**, in its row on **All
+An administrator can also slow a workspace down by setting its **Speed (×)**, in its row on **All
 workspaces** or in the **Containers** table of the [Monitor](monitor.md#what-is-shown) page:
-type it in the field and press Enter, or the button beside it. The page says what it was set to
-and how many cores the workspace may use now; a refusal is shown under the field.
+type it in the field and press Enter, or the check-mark button beside it. The table's card says
+what it was set to and how many cores the workspace may use now; a refusal is shown under the
+field.
 
 - What it is. A number up to 1, which is full speed, with no more decimals and no less than
   `SPEED` in `helpers/rules.py` allows. A speed only slows a workspace down, never speeds it up.
