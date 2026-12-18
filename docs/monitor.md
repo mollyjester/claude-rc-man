@@ -46,7 +46,7 @@ before.
     to run (see [Claude Code versions](claude-version.md#the-store-and-the-approved-version)).
 
   A part rcman has not read yet is **Not known**, and so is the total then.
-- **People**: a table of each person, by their address, with how many workspaces
+- **Users**: a table of each person, by their address, with how many workspaces
   they have and what those use together: **CPU**, **Memory with swap**,
   **Processes** and **Disk**. A person's CPU, memory and processes are those of
   their slice (see [Limits](users.md#limits)), which holds their workspaces and any
@@ -54,16 +54,19 @@ before.
 - **Containers**: a table of each workspace, by its name, its owner and its state,
   with what its container uses, in the same columns. A workspace its person or an
   administrator stopped is shown as Stopped (see
-  [Stopping and starting a workspace](workspaces.md#stopping-and-starting-a-workspace)), and one
-  paused as Paused, with the memory it keeps (see
-  [Pausing and resuming a workspace](workspaces.md#pausing-and-resuming-a-workspace)).
+  [Stopping and starting a workspace](workspaces.md#stopping-and-starting-a-workspace)). Its
+  last column, **Speed**, sets how far the workspace is slowed down, as on **All workspaces**
+  (see [Stopping or slowing someone's workspace](users.md#stopping-or-slowing-someones-workspace)),
+  for every workspace but one being deleted: what it was set to is said under the table's
+  heading.
   The rows are sorted by **Memory with swap**, the largest first; choosing the heading
   of **CPU**, **Memory with swap**, **Processes** or **Disk** sorts by that column, the
   largest first, and choosing it again reverses it. Rows whose figure is **Not known**
   come last either way. The sort is kept in the page's address. Each of those four
   figures is drawn as a bar, filled by how much of its maximum is in use. For CPU,
   memory and processes the maximum is the container's limit, where its workspace or
-  its person has one (the smaller of the two, see [Limits](users.md#limits)), marked
+  its person has one (the smaller of the two, see [Limits](users.md#limits)), and for CPU,
+  where the workspace is slowed, the part of that, or of every core, its speed gives it; marked
   by a tick at the bar's end and named in what a screen reader reads of the bar;
   otherwise, and always for **Disk**, it is what the host has: every core, its total
   memory, the processes running on it, or the size of the filesystem of Podman's
@@ -167,7 +170,7 @@ due one interval after the refreshed one.
 
 ## Its settings
 
-How often each round runs, and which of **Host**, **People**, **Containers** and
+How often each round runs, and which of **Host**, **Users**, **Containers** and
 **Storage** are collected, are set on the **Service settings** page (see
 [Monitoring](service-settings.md#monitoring)); the two intervals are also set here.
 

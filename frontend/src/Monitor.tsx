@@ -25,6 +25,7 @@ import {
   IntervalFields,
   type Monitoring,
 } from "./ServiceSettings";
+import { Speed } from "./Speed";
 import { ROLE, TableScroll } from "./TableScroll";
 import { usePopup } from "./usePopup";
 
@@ -41,10 +42,13 @@ type ContainerFigures = Usage & {
   id: number;
   name: string;
   owner: string;
+  // Its owner's id, and its speed, as text.
+  person: number;
+  speed: string;
   state: string;
   disk_bytes: number | null;
-  // What the container may use: the smaller of its workspace's limit and its person's, null
-  // where neither has one.
+  // What the container may use: the smaller of its workspace's limit and its person's, its CPU
+  // the slowed cap where it is slowed; null where neither has one.
   limits: Usage;
 };
 type Filesystem = {
@@ -1075,6 +1079,9 @@ function useSort(): [Column, boolean, (column: Column) => void] {
   return [column, descending, choose];
 }
 
+// Every read may sort the containers again: each row and its speed's form are keyed by the
+// workspace, so what is typed there stays with it, and React keeps focus and the caret in a row
+// it moves.
 function ContainersCard({
   containers,
   host,
@@ -1085,14 +1092,19 @@ function ContainersCard({
   const [sort, descending, choose] = useSort();
   const by = CONTAINER_COLUMNS.find((c) => c.key === sort) ?? CONTAINER_COLUMNS[0];
   const rows = largestFirst(containers ?? [], by.figure, descending);
+  // What the last speed set came to, said in the card's status line.
+  const [said, setSaid] = useState("");
   return (
     <TableCard title={m.monitorContainers} off={containers === null}>
+      <p role="status" className="card-status">
+        {said}
+      </p>
       {containers?.length === 0 ? (
         <p className="card-empty muted">{m.monitorNoContainers}</p>
       ) : (
         <TableScroll label={m.tableTitle}>
           {/* on a phone a list of rows: the workspace with its state at the right, then its
-              owner and the figures in a line, with neither sorting nor bars */}
+              owner and the figures in a line, with neither sorting nor bars, then its speed */}
           <table className="stacked monitor-containers" {...ROLE.table}>
             <thead {...ROLE.rowgroup}>
               <tr {...ROLE.row}>
@@ -1119,6 +1131,7 @@ function ContainersCard({
                     </th>
                   );
                 })}
+                <th {...ROLE.columnheader}>{m.speed}</th>
               </tr>
             </thead>
             <tbody {...ROLE.rowgroup}>
@@ -1162,6 +1175,12 @@ function ContainersCard({
                       />
                     );
                   })}
+                  <td className="tools" {...ROLE.cell}>
+                    {/* the server refuses the speed of a workspace being deleted */}
+                    {c.state !== "deleting" && (
+                      <Speed person={c.person} workspace={c} speed={c.speed} onSaid={setSaid} />
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

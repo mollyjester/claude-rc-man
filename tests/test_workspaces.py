@@ -18,7 +18,7 @@ from tests.conftest import (
     changing,
     host_runtime,
     made_workspace,
-    pausable,
+    paused_by_hand,
     recorded_steps,
     signed_in,
 )
@@ -139,12 +139,10 @@ def test_restore_finishes_what_was_left_and_brings_back_what_was_lost(
 ):
     """What was being made is made, and what was being deleted removed, a person being deleted
     with it; a lost workspace is made again and a stopped one started; a container no row is for
-    is removed; a paused workspace whose container is still paused, as after a restart of rcman,
-    stays paused, and one whose container stopped, as after a restart of the machine, is
-    stopped."""
+    is removed; a ready workspace whose container was paused by hand is unpaused and runs."""
     from rcman import people
 
-    pausable(runtime, monkeypatch)
+    pause = paused_by_hand(runtime, monkeypatch)
     con = db.connect(settings.database)
     try:
         bob = people.by_email(con, "bob@example.com")
@@ -168,17 +166,14 @@ def test_restore_finishes_what_was_left_and_brings_back_what_was_lost(
     runtime.stop(rt.container_name(halted_stopped))
     halted_running = insert(settings, 1, "halted-running", "halted")
     runtime.create(spec(halted_running))
-    paused_paused = insert(settings, 1, "paused-paused", "paused")
-    runtime.create(spec(paused_paused))
-    runtime.pause(rt.container_name(paused_paused))
-    paused_stopped = insert(settings, 1, "paused-stopped", "paused")
-    runtime.create(spec(paused_stopped))
-    runtime.stop(rt.container_name(paused_stopped))
+    paused = insert(settings, 1, "paused", "ready")
+    runtime.create(spec(paused))
+    pause(rt.container_name(paused))
     runtime.create(spec(999))  # no row is for it
     service.restore()
-    assert row(settings, paused_paused)["state"] == ws.PAUSED
-    assert runtime.paused(rt.container_name(paused_paused))
-    assert row(settings, paused_stopped)["state"] == ws.HALTED
+    assert row(settings, paused)["state"] == ws.READY
+    assert not runtime.paused(rt.container_name(paused))
+    assert runtime.running(rt.container_name(paused))
     assert row(settings, creating)["state"] == "ready"
     assert runtime.running(rt.container_name(creating))
     assert row(settings, deleting) is None
@@ -285,10 +280,14 @@ def _person(settings, email="alice@example.com"):
 
 
 # Routes that name a workspace and are not a person's own: an administrator's, behind the
-# People page. They answer anyone but an administrator as admin_only, and an administrator's
-# workspace of another person's than the person in the path as not found
+# Users, Monitor and All workspaces pages. They answer anyone but an administrator as
+# admin_only, and an administrator's workspace of another person's than the person in the path
+# as not found
 # (tests/test_people.py, test_a_workspace_that_is_another_persons_is_not_found).
-ADMINISTRATORS_WORKSPACE_ROUTES = {("PUT", "/api/people/{person}/workspaces/{workspace}/limits")}
+ADMINISTRATORS_WORKSPACE_ROUTES = {
+    ("PUT", "/api/people/{person}/workspaces/{workspace}/limits"),
+    ("PUT", "/api/people/{person}/workspaces/{workspace}/speed"),
+}
 
 
 def test_every_route_taking_a_workspace_answers_anothers_as_not_found(client, app):
@@ -646,9 +645,7 @@ def test_a_workspace_stopped_and_started_keeps_its_server_and_its_sessions(
 
     service, runtime = app.state.workspaces, app.state.workspaces.runtime
     made = made_workspace(client, ALICE, "alpha")
-    assert made["pausable"] is False  # the host runtime pauses nothing
-    pausable(runtime, monkeypatch)
-    assert entry_of(client, made)["pausable"] is True
+    pause = paused_by_hand(runtime, monkeypatch)
     name = rt.container_name(made["id"])
     signed_in(app, made, trusted=True)
     assert start(client, made).status_code == 200
@@ -701,59 +698,25 @@ def test_a_workspace_stopped_and_started_keeps_its_server_and_its_sessions(
         ("workspace.start", ALICE, "alpha", "ok"),
     ]
 
-    # Paused: frozen, its server neither stopped nor read, its terminal ended, its channel closed.
-    pane = service.server(service.get(made["id"])).tmux.pane()[1]
-    opened = Opened(client, made["id"], 1)
-    assert service.run_in(service.get(made["id"]))(["true"]).code == 0
-    steps.clear()
-    r = power(client, made, "pause")
-    assert r.status_code == 200, r.text
-    assert steps == [("pause", name)]
-    shown = r.json()["workspace"]
-    assert (shown["state"], shown["resumable"], shown["stoppable"]) == ("paused", True, True)
-    now = row(settings, made["id"])
-    assert (now["state"], now["wanted"], now["claude_version"]) == ("paused", 1, SECOND)
-    opened.ended()
-    assert opened.terminal.reason == "workspace_paused"
-    assert ("workspace_paused", made["id"]) in ends
-    assert name not in service.open_channels()
-    assert service.versions_in_use({SECOND}) == {SECOND}  # its version stays pinned
-    r = start(client, made, "stop")
-    assert (r.status_code, r.json()["code"]) == (409, "workspace_paused")
-    r = power(client, made, "resume")
-    assert r.status_code == 200, r.text
-    assert r.json()["workspace"]["state"] == "ready"
-    assert until(named)["session_name"] == session
-    assert service.server(service.get(made["id"])).tmux.pane()[1] == pane  # the same server
-    assert audited(settings)[-2:] == [
-        ("workspace.pause", ALICE, "alpha", "ok"),
-        ("workspace.resume", ALICE, "alpha", "ok"),
-    ]
-
-    # An administrator pauses, resumes and stops anyone's workspace, as themselves; a Stop of a
-    # paused one resumes it first.
+    # An administrator stops anyone's workspace, as themselves; a Stop of one whose container was
+    # paused by hand unpauses it first.
     his = made_workspace(client, BOB, "beta")
     his_name = rt.container_name(his["id"])
-    r = power(client, his, "pause")
-    assert r.status_code == 200, r.text
-    assert r.json()["workspace"]["state"] == "paused"
-    assert not {"log", "source", "error", "rebuild", "ports"} & set(r.json()["workspace"])
-    assert audited(settings)[-1] == ("workspace.pause", ALICE, f"{BOB}/beta", "ok")
-    assert power(client, his, "resume").status_code == 200
-    assert power(client, his, "pause").status_code == 200
+    pause(his_name)
     steps.clear()
     r = power(client, his, "stop")
     assert steps.index(("unpause", his_name)) < steps.index(("stop", his_name))
     assert r.status_code == 200, r.text
     theirs = r.json()["workspace"]
     assert (theirs["state"], theirs["stoppable"], theirs["stopping"]) == ("halted", False, False)
-    assert not {"log", "source", "error", "rebuild", "ports"} & set(theirs)  # the Everyone page's
+    assert not {"log", "source", "error", "rebuild", "ports"} & set(theirs)  # All workspaces'
     assert not runtime.running(rt.container_name(his["id"]))
     assert audited(settings)[-1] == ("workspace.stop", ALICE, f"{BOB}/beta", "ok")
     assert entry_of(client, his, BOB)["state"] == "halted"
 
-    # A paused workspace is deleted: it is resumed first, then removed.
-    assert power(client, made, "pause").status_code == 200
+    # A workspace whose container was paused by hand is deleted: it is unpaused first, then
+    # removed.
+    pause(name)
     steps.clear()
     r = client.delete(f"/api/workspaces/{made['id']}", headers=changing(ALICE))
     assert r.status_code == 200, r.text

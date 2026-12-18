@@ -1,7 +1,7 @@
 """The server of each of the signed-in person's workspaces, and everyone's, for
 administrators, to look at: an administrator cannot act on another person's server, and the one
-thing the Everyone page lets them do to another person's workspace is stop it
-(routers/workspaces.py)."""
+things the All workspaces page lets them do to another person's workspace are stop it
+(routers/workspaces.py) and slow it (routers/people.py)."""
 
 from __future__ import annotations
 

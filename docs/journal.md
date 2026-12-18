@@ -65,7 +65,7 @@ a workspace was ended, at info level, and that what a workspace's relays left co
 at warning level.
 
 Those about downloads, uploads and deletes in the [Files](workspaces.md#files) tab come from the
-logger `rcman.transfers`: one ended by a Stop, a Pause, a Rebuild or a deletion, at info level; and,
+logger `rcman.transfers`: one ended by a Stop, a Rebuild or a deletion, at info level; and,
 at warning level, one that did not start, or that ended before it was whole or done, and
 whatever else the tab asked of the workspace or the shared space and it did not answer, such as a
 listing, each with what was said there, which can name a file. A file opened in the page is a download

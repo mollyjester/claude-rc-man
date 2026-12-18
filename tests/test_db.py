@@ -160,6 +160,36 @@ def test_the_database_is_its_owners_alone_whatever_the_umask(tmp_path):
         assert stat.S_IMODE(file.stat().st_mode) == 0o600, file
 
 
+def test_a_paused_workspace_migrates_to_ready_with_its_columns_and_the_id_sequence_kept(tmp_path):
+    """The last migration makes the workspaces table again: the paused state goes, a paused row
+    is ready, every column is kept, speed_percent is added as none, and no id is given again."""
+    path = tmp_path / "x.db"
+    con = sqlite3.connect(path)
+    before = len(db.MIGRATIONS) - 1
+    for number, script in enumerate(db.MIGRATIONS[:before], start=1):
+        con.executescript(f"begin;\n{script}\npragma user_version = {number};\ncommit;")
+    con.execute("insert into people (email, admin, slot, state) values ('a@x.org', 0, 1, 'active')")
+    con.execute(
+        "insert into workspaces (person, name, state, server, claude_version, cpu_percent) "
+        "values (1, 'frozen', 'paused', 1, '1.2.3', 50)"
+    )
+    con.execute("insert into workspaces (person, name, state) values (1, 'gone', 'ready')")
+    con.execute("delete from workspaces where name = 'gone'")
+    con.commit()
+    con.close()
+    db.migrate(path)
+    con = db.connect(path)
+    found = con.execute(
+        "select id, name, state, server, claude_version, cpu_percent, speed_percent from workspaces"
+    ).fetchall()
+    assert [tuple(row) for row in found] == [(1, "frozen", "ready", 1, "1.2.3", 50, None)]
+    con.execute("insert into workspaces (person, name, state) values (1, 'next', 'ready')")
+    assert con.execute("select max(id) from workspaces").fetchone()[0] == 3
+    with pytest.raises(sqlite3.IntegrityError):
+        con.execute("update workspaces set state = 'paused'")
+    con.close()
+
+
 def test_the_id_of_a_person_or_a_workspace_is_never_given_again(tmp_path):
     """An id names a volume, a slice and a container: one given to the next row would adopt
     what the last one left."""

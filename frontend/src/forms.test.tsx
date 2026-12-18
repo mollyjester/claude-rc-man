@@ -143,6 +143,29 @@ function api() {
       remote: { branches: [], more: 0 },
     },
     "GET /api/github": { token: true },
+    "GET /api/servers/everyone": {
+      people: [
+        {
+          id: 2,
+          email: "bob@example.com",
+          workspaces: [
+            {
+              id: 1,
+              name: "alpha",
+              device: "rcman-ws-1",
+              state: "ready",
+              server: null,
+              server_error: null,
+              claude_version: null,
+              stoppable: true,
+              stopping: false,
+              speed: "1",
+              cpu: "8",
+            },
+          ],
+        },
+      ],
+    },
     "GET /api/monitor": {
       scopes: { host: false, people: false, containers: false, storage: false },
       usage: { collected_at: null, error: null },
@@ -265,7 +288,12 @@ const PAGES: [string, Where, () => Promise<void>][] = [
     },
   ],
   ["a new workspace", "/", async () => void (await openNewWorkspace())],
-  ["Claude Code versions", "/admin/claude", async () => {}],
+  ["Claude versions", "/admin/claude", async () => {}],
+  [
+    "a workspace's speed",
+    "/admin/workspaces",
+    async () => void (await screen.findByRole("textbox", { name: m.speedOf("alpha") })),
+  ],
   [
     "marking a version as failed",
     "/admin/claude",
@@ -505,9 +533,11 @@ test("the validation check fails on a rule of an input's own, a number field, an
 // exactly one, or whose one is not its submit button. A dialog asks for a
 // choice, so it is a form too.
 //
-// The header's sign-out form is the one exemption: leaving rcman is not what a
+// There are two exemptions. The header's sign-out form: leaving rcman is not what a
 // page is for, so its button is plain, beside the box that says what happens to
-// the servers. The exemption names that form and is held below to its subject.
+// the servers. And a workspace's speed (form.speed, src/Speed.tsx), one in each row of
+// a table: its one submit is a subtle icon-only button, as every icon-only button is,
+// which it must be. Each exemption names its form and is held below to its subject.
 function hierarchyFaults(root: ParentNode): string[] {
   const named = (dialog: Element) =>
     dialog.getAttribute("aria-label") ??
@@ -517,8 +547,20 @@ function hierarchyFaults(root: ParentNode): string[] {
     .map((dialog) => `${named(dialog)}: a dialog with no form`);
   const forms = [...root.querySelectorAll("form")].flatMap((form) => {
     if (form.matches("header form.sign-out")) return [];
-    const leading = [...form.querySelectorAll("button.primary, button.danger")];
     const name = form.textContent?.trim().slice(0, 40);
+    if (form.matches("form.speed")) {
+      const buttons = [...form.querySelectorAll("button")];
+      const inputs = [...form.querySelectorAll("input, textarea, select")];
+      const subtle =
+        inputs.length === 1 &&
+        inputs[0].matches('input[name="speed"]') &&
+        buttons.length === 1 &&
+        buttons[0].type === "submit" &&
+        buttons[0].matches(".subtle.icon-button:not(.primary):not(.danger)") &&
+        buttons[0].textContent === "";
+      return subtle ? [] : [`${name}: a speed whose one submit is not a subtle icon button`];
+    }
+    const leading = [...form.querySelectorAll("button.primary, button.danger")];
     if (leading.length !== 1) return [`${name}: ${leading.length} leading buttons`];
     if ((leading[0] as HTMLButtonElement).type !== "submit")
       return [`${name}: its leading button does not submit it`];
@@ -545,6 +587,9 @@ const ASKED_ON_THE_WAY = ["replacing a file"];
 // danger button itself.
 const DANGER_IN_PLACE = ["signing out of Claude", "finishing a sign-out at once"];
 
+// The page whose forms are each a workspace's speed, whose submit is subtle: the exemption above.
+const SUBTLE_SUBMIT = "a workspace's speed";
+
 test.each([...PAGES, ...CHOICES])(
   "each form on %s leads with one button, its submit button, danger where it cannot be undone",
   async (page, where, open) => {
@@ -565,6 +610,11 @@ test.each([...PAGES, ...CHOICES])(
       expect(submits.length).toBeGreaterThan(0);
       for (const submit of submits) expect(submit).toHaveClass("danger");
       expect(document.querySelectorAll("form button.primary")).toHaveLength(0);
+    } else if (page === SUBTLE_SUBMIT) {
+      const main = document.querySelector("main")!;
+      expect(main.querySelectorAll("form.speed").length).toBeGreaterThan(0);
+      expect(main.querySelectorAll("form:not(.speed)")).toHaveLength(0);
+      expect(main.querySelectorAll("form button.primary, form button.danger")).toHaveLength(0);
     } else {
       expect(document.querySelectorAll("form button.primary").length).toBeGreaterThan(0);
       expect(document.querySelectorAll("form button.danger")).toHaveLength(0);
@@ -616,7 +666,7 @@ test("the opener check fails on a plain, primary or danger button, or none", () 
   expect(openerFaults(undefined)).toEqual(["nothing opened it"]);
 });
 
-test("the leading check fails on a form with no leading button and a dialog with no form, and exempts only the header's sign-out", async () => {
+test("the leading check fails on a form with no leading button and a dialog with no form, and exempts only the header's sign-out and a workspace's speed", async () => {
   const root = document.createElement("div");
   root.innerHTML =
     '<form><button type="submit" class="primary">Save</button><button type="button">Cancel</button></form>';
@@ -637,6 +687,27 @@ test("the leading check fails on a form with no leading button and a dialog with
   const copy = document.createElement("div");
   copy.append(form.cloneNode(true));
   expect(hierarchyFaults(copy)).toHaveLength(1);
+  // and the speed's: on All workspaces, its subtle icon button passes, and the same form with
+  // a primary or worded button, a second button, or a field other than the speed does not
+  cleanup();
+  api();
+  renderApp("/admin/workspaces");
+  const speed = (await screen.findByRole("textbox", { name: m.speedOf("alpha") })).closest("form")!;
+  expect(speed).toHaveClass("speed");
+  expect(hierarchyFaults(document)).toEqual([]);
+  for (const plant of [
+    (button: Element) => button.classList.add("primary"),
+    (button: Element) => (button.textContent = "Set"),
+    (button: Element) => button.after(button.cloneNode(true)),
+    (button: Element) => button.previousElementSibling?.setAttribute("name", "other"),
+  ]) {
+    const planted = speed.cloneNode(true) as HTMLFormElement;
+    plant(planted.querySelector("button")!);
+    const holder = document.createElement("div");
+    holder.append(planted);
+    expect(hierarchyFaults(holder)).toHaveLength(1);
+  }
+  expect(PAGES.map(([page]) => page)).toContain(SUBTLE_SUBMIT);
   // every form named as leading with danger is one of those checked
   const pages = [...PAGES, ...CHOICES].map(([page]) => page);
   for (const page of [...DESTRUCTIVE, ...DANGER_IN_PLACE]) expect(pages).toContain(page);

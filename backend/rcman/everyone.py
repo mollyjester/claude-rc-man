@@ -1,5 +1,5 @@
-"""Everyone's workspaces and servers, for administrators, to look at and, what this page lets
-them do to another person's, to stop, pause and resume (routers/workspaces.py).
+"""All workspaces and their servers, for administrators, to look at and, what this page lets
+them do to another person's, to stop (routers/workspaces.py) and slow (routers/people.py).
 
 Each person in the people table with each of their workspaces, its server read
 side by side with the others' (Workspaces.listing). A workspace whose server
@@ -18,12 +18,12 @@ from rcman import db, people
 SERVER_FIELDS = ("state", "session_name", "exit_code")
 
 
-def shown(entry: dict) -> dict:
+def shown(entry: dict, speed: dict) -> dict:
     """A workspace as an administrator is shown it, from its entry of ``Workspaces.listing``:
     its id, name, device, state, server (only SERVER_FIELDS), why its server could not be read,
-    the version it runs, and whether it may be stopped, paused or resumed now and is being
-    stopped or paused. Nothing else the listing gives - its error, its address, its steps, its
-    rebuild's - reaches them."""
+    the version it runs, whether it may be stopped now and is being stopped, and its ``speed``
+    and the ``cpu`` its slice is given (``Workspaces.speed_of``). Nothing else the listing
+    gives - its error, its address, its steps, its rebuild's - reaches them."""
     server = entry["server"]
     return {
         "id": entry["id"],
@@ -35,14 +35,14 @@ def shown(entry: dict) -> dict:
         "claude_version": entry["claude_version"],
         "stoppable": entry["stoppable"],
         "stopping": entry["stopping"],
-        "pausable": entry["pausable"],
-        "resumable": entry["resumable"],
-        "pausing": entry["pausing"],
+        "speed": speed["speed"],
+        "cpu": speed["cpu"],
     }
 
 
 def everyone(request: Request) -> list[dict]:
-    """Each person, with their workspaces and what is known of each one's server."""
+    """Each person, by their id and address, with their workspaces and what is known of each
+    one's server."""
     con = db.connect(request.app.state.settings.database)
     try:
         found = people.everyone(con)
@@ -54,12 +54,16 @@ def everyone(request: Request) -> list[dict]:
     watch = request.app.state.watch
     answer = []
     for person in found:
-        theirs = [entries[w.id] for w in workspaces if w.person == person.id]
-        watch.listed(person.email, {w["name"]: w["server"] for w in theirs})
+        theirs = [w for w in workspaces if w.person == person.id]
+        listed = [entries[w.id] for w in theirs]
+        watch.listed(person.email, {w["name"]: w["server"] for w in listed})
         answer.append(
             {
+                "id": person.id,
                 "email": person.email,
-                "workspaces": [shown(w) for w in theirs],
+                "workspaces": [
+                    shown(entries[w.id], service.speed_of(w, person.limits)) for w in theirs
+                ],
             }
         )
     return answer

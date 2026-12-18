@@ -552,8 +552,6 @@ class Forwarding:
             lambda s: s.target.workspace == w.id, audit.WORKSPACE_REBUILDING, w.id))  # fmt: skip
         _after(service, "on_stopping", lambda w: self._end_from_thread(
             lambda s: s.target.workspace == w.id, audit.WORKSPACE_STOPPED, w.id))  # fmt: skip
-        _after(service, "on_pausing", lambda w: self._end_from_thread(
-            lambda s: s.target.workspace == w.id, audit.WORKSPACE_PAUSED, w.id))  # fmt: skip
         _after(service, "on_person_deleting", lambda p: self._end_from_thread(
             lambda s: s.identity.person == p, audit.WORKSPACE_GONE, None, person=p))  # fmt: skip
 
@@ -737,7 +735,7 @@ class Forwarding:
 
     def refusal(self, person: int, target: Target) -> str | None:
         """Why ``person`` may not reach ``target`` now, as a problem's code, or None: they must be
-        active and own its workspace, which must be ready, not being stopped or paused nor in a
+        active and own its workspace, which must be ready, not being stopped nor in a
         rebuild's switch, with the port in its plan. Read from the database."""
         con = db.connect(self.settings.database)
         try:
@@ -756,17 +754,15 @@ class Forwarding:
             return False
         if workspace.state != READY or workspace.rebuild_state == REBUILD_SWITCHING:
             return False
-        if self.service.stopping(workspace.id) or self.service.pausing(workspace.id):
+        if self.service.stopping(workspace.id):
             return False
         return target.port in self.service.ports_of(workspace)
 
     def _closed_for(self, workspace_id: int) -> str:
         """What a session refused its port says it ended for: its workspace stopped or being
-        stopped, paused or being paused, or else gone or not ready."""
+        stopped, or else gone or not ready."""
         if self.service.halted_or_halting(workspace_id):
             return audit.WORKSPACE_STOPPED
-        if self.service.paused_or_pausing(workspace_id):
-            return audit.WORKSPACE_PAUSED
         return audit.WORKSPACE_GONE
 
     # --- the server -------------------------------------------------------------------------

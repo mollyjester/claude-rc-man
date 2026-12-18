@@ -62,11 +62,11 @@ test("every name the people guide gives in bold is text the interface shows, it 
 });
 
 test("the checks fail on a guide that names something the page does not show, or leaves out a name, and on words about limits in numbers", () => {
-  const planted = "On **People**, press **Frobnicate**.";
+  const planted = "On **Users**, press **Frobnicate**.";
   expect(names(planted)).toEqual([m.usersTitle, "Frobnicate"]);
   expect(unknownNames(planted)).toEqual(["Frobnicate"]);
-  expect(unknownNames("On **People**, press **Remove**.")).toEqual([]);
-  expect(missingNames("**People**")).toEqual(NAMED.filter((name) => name !== m.usersTitle));
+  expect(unknownNames("On **Users**, press **Remove**.")).toEqual([]);
+  expect(missingNames("**Users**")).toEqual(NAMED.filter((name) => name !== m.usersTitle));
   expect(missingNames(NAMED.map((name) => `**${name}**`).join(" "))).toEqual([]);
   expect(numbered([...LIMITS_WORDS, "Planted: at least 6 MB."])).toEqual([
     "Planted: at least 6 MB.",

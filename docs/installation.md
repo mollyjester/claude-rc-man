@@ -166,7 +166,7 @@ does not work.
      workspace's server. What it did before that, the settings, the packages and
      the accounts, stays, and it is safe to run it again. rcman starts the
      container of a ready workspace again when it starts, so stop rcman first;
-     then resume the paused containers, which Podman's stop of them all leaves
+     then unpause any paused container, which Podman's stop of them all leaves
      paused, and stop them all, as root:
 
      ```
@@ -178,8 +178,7 @@ does not work.
      ```
 
      Then run `./install.sh` again: it adds the range, and starts rcman, which
-     brings the ready workspaces back; a workspace that was paused comes back
-     stopped, and one that was stopped stays so. With the range there, a second
+     brings the ready workspaces back, and one that was stopped stays so. With the range there, a second
      run asks nothing of Podman's containers and ends none;
    - lingering, so its user manager runs from boot, without anyone signed in;
      and Podman's socket in that user manager. Workspaces run there, outside
@@ -711,13 +710,12 @@ heading, asks first, then upgrades rcman to
 - a git action or a Claude sign-in in progress is cut off; do it again afterwards;
 - where the upgrade changes rcman's site block, Caddy restarts, and every site it serves,
   your others too, stops for a moment (see [Caddy](#caddy));
-- no workspace is made, cloned, rebuilt, stopped, paused or started and no Claude Code version is
-  rolled out or deleted, and the pages that offer them say why; a paused workspace can still be
-  resumed.
+- no workspace is made, cloned, rebuilt, stopped or started and no Claude Code version is
+  rolled out or deleted, and the pages that offer them say why.
 
 rcman does not take the request while a workspace is being made or rebuilt (a workspace a
 rebuild could not put back does not count: the upgrade's restart puts it back), a workspace is
-being stopped, started or paused, a Claude Code
+being stopped or started, a Claude Code
 version is being rolled out or deleted or what a roll-out left is being cleared away, rcman is
 clearing away images no workspace uses, or nothing watches the request file;
 the page says which. The page follows the upgrade
@@ -851,7 +849,7 @@ the address given as `RCMAN_INSTALL_ADMIN_EMAIL`, and rcman opens on the
 Workspaces page. What rcman writes to the system journal, and how to read it, is
 in [The system journal](journal.md).
 
-Add people with `sudo rcman-admin add` or on the **People** page, in the
+Add people with `sudo rcman-admin add` or on the **Users** page, in the
 **Administration** group of rcman's sidebar — see
 [Adding and removing people](users.md). rcman's own settings, which
 administrators set, are described in [Configuration](configuration.md).

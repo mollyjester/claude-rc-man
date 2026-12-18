@@ -301,8 +301,9 @@ MIGRATIONS = [
     );
     """,
     """
-    -- A workspace paused (workspaces.py, PAUSED): every process in its container is frozen until
-    -- it is resumed, its server and the Claude Code version it runs kept. The table is made
+    -- A workspace paused: every process in its container frozen until it was resumed, its
+    -- server and the Claude Code version it ran kept (the migration after the next takes the
+    -- state away again). The table is made
     -- again as for 'halted' above: every column and check as they were, the rows with their ids,
     -- and the id the table gives next.
     create table workspaces_new (
@@ -353,6 +354,56 @@ MIGRATIONS = [
     -- which a row saved before it was there has as its default.
     alter table files_settings add column open_text_limit_kb integer not null default 512
         check (open_text_limit_kb > 0);
+    """,
+    """
+    -- A workspace is no longer paused by rcman: a paused row is ready, and the restore unpauses
+    -- its container. And how fast a workspace may run (workspaces.py, set_speed): the percent of
+    -- its CPU limit its slice is given, null for 100, not slowed. The table is made again as for
+    -- 'halted' above: every column and check as they were, the rows with their ids, and the id
+    -- the table gives next.
+    create table workspaces_new (
+        id integer primary key autoincrement,
+        person integer not null references people (id),
+        name text not null,
+        state text not null
+            check (state in ('creating', 'ready', 'failed', 'deleting', 'halted')),
+        error text,
+        server integer not null default 0 check (server in (0, 1)),
+        wanted integer not null default 0 check (wanted in (0, 1)),
+        prefix text,
+        source text,
+        log text,
+        environment text,
+        claude_version text,
+        memory_mib integer check (memory_mib > 0),
+        cpu_percent integer check (cpu_percent > 0),
+        pids integer check (pids > 0),
+        image_id text,
+        devcontainer_digest text,
+        rebuild_state text
+            check (rebuild_state in ('preparing', 'switching', 'promoting')),
+        rebuild_log text,
+        rebuild_error text,
+        failure text,
+        speed_percent integer check (speed_percent between 1 and 100),
+        unique (person, name)
+    );
+    insert into workspaces_new (id, person, name, state, error, server, wanted, prefix, source,
+        log, environment, claude_version, memory_mib, cpu_percent, pids, image_id,
+        devcontainer_digest, rebuild_state, rebuild_log, rebuild_error, failure)
+    select id, person, name, case state when 'paused' then 'ready' else state end, error, server,
+        wanted, prefix, source, log, environment, claude_version, memory_mib, cpu_percent, pids,
+        image_id, devcontainer_digest, rebuild_state, rebuild_log, rebuild_error, failure
+    from workspaces;
+    update sqlite_sequence
+        set seq = max(seq, coalesce((select seq from sqlite_sequence where name = 'workspaces'), 0))
+        where name = 'workspaces_new';
+    insert into sqlite_sequence (name, seq)
+        select 'workspaces_new', seq from sqlite_sequence
+        where name = 'workspaces'
+            and not exists (select 1 from sqlite_sequence where name = 'workspaces_new');
+    drop table workspaces;
+    alter table workspaces_new rename to workspaces;
     """,
 ]
 

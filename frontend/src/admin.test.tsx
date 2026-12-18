@@ -305,7 +305,7 @@ test("saving a workspace sends its three fields to its own route, and no other s
   expect(fake.calls.filter((c) => c.method === "PUT")).toHaveLength(1);
 });
 
-// --- the Claude Code versions page -----------------------------------------------
+// --- the Claude versions page ----------------------------------------------------
 
 type Installed = {
   version: string;

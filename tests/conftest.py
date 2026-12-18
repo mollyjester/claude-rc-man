@@ -3,6 +3,7 @@
 import os
 import signal
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 # The guards over how the suite is split run small pytest projects of their own; the test
@@ -321,10 +322,11 @@ def host_runtime(tmp_path: Path, kind=None, **more):
                 runtime.remove(name)
 
 
-def pausable(runtime, monkeypatch) -> None:
-    """The host runtime made pausable, as Podman is, for the rest of the test: ``pause`` marks a
-    workspace's folder (PAUSED_MARK) and ``unpause`` takes the mark away, ``paused`` reads it,
-    and a paused workspace does not run (``running``), as Podman says of a paused container, and
+def paused_by_hand(runtime, monkeypatch) -> Callable[[str], None]:
+    """The host runtime made to know paused containers, as Podman does, for the rest of the
+    test, and the call that pauses one, as someone outside rcman may with Podman: it marks a
+    workspace's folder (PAUSED_MARK), ``unpause`` takes the mark away, ``paused`` reads it, and a
+    paused workspace does not run (``running``), as Podman says of a paused container, and
     takes no exec, channel or stream (RuntimeFailed), as a new exec in a paused container fails,
     nor a stop or a start, which Podman refuses for a paused container, so that a path that
     reaches a paused workspace fails loudly. Called partway through a test,
@@ -356,25 +358,25 @@ def pausable(runtime, monkeypatch) -> None:
         return call
 
     running = runtime.running
-    monkeypatch.setattr(runtime, "pausable", True)
-    monkeypatch.setattr(runtime, "pause", pause)
     monkeypatch.setattr(runtime, "unpause", unpause)
     monkeypatch.setattr(runtime, "paused", paused)
     monkeypatch.setattr(runtime, "running", lambda name: running(name) and not paused(name))
     for name in ("exec", "channel", "stream", "stop", "start"):
         monkeypatch.setattr(runtime, name, refused_while_paused(getattr(runtime, name)))
+    return pause
 
 
-# The mark a paused workspace's folder has where the host runtime is made pausable (``pausable``).
+# The mark a paused workspace's folder has where the host runtime knows paused containers
+# (``paused_by_hand``).
 PAUSED_MARK = ".paused"
 
 
 def recorded_steps(runtime, monkeypatch) -> list[tuple[str, str]]:
-    """Each call of the runtime's ``stop_daemons``, ``stop``, ``discard``, ``pause`` and
-    ``unpause``, recorded in order as (step, the container's name) in the list returned, and
-    then made as it would have been."""
+    """Each call of the runtime's ``stop_daemons``, ``stop``, ``discard`` and ``unpause``,
+    recorded in order as (step, the container's name) in the list returned, and then made as it
+    would have been."""
     calls: list[tuple[str, str]] = []
-    for step in ("stop_daemons", "stop", "discard", "pause", "unpause"):
+    for step in ("stop_daemons", "stop", "discard", "unpause"):
         real = getattr(runtime, step)
 
         def recorded(name: str, step=step, real=real):
@@ -555,8 +557,6 @@ CALLS = {
     ("POST", "/api/workspaces/{workspace}/rebuild"): {"json": {"confirm": True}},
     ("POST", "/api/workspaces/{workspace}/stop"): {},
     ("POST", "/api/workspaces/{workspace}/start"): {},
-    ("POST", "/api/workspaces/{workspace}/pause"): {},
-    ("POST", "/api/workspaces/{workspace}/resume"): {},
     ("GET", "/api/workspaces/{workspace}/devcontainer"): {},
     ("GET", "/api/workspaces/{workspace}/files"): {"params": {"path": "work"}},
     ("GET", "/api/workspaces/{workspace}/files/download/check"): {"params": {"path": "work"}},
@@ -603,6 +603,7 @@ CALLS = {
     ("PUT", "/api/people/{person}/workspaces/{workspace}/limits"): {
         "json": {"memory": "1G", "cpu": "1", "pids": "1000"}
     },
+    ("PUT", "/api/people/{person}/workspaces/{workspace}/speed"): {"json": {"speed": "0.5"}},
     ("GET", "/api/claude"): {},
     ("POST", "/api/claude/login"): {"json": {}},
     ("POST", "/api/claude/code"): {"json": {"code": "x"}},

@@ -161,7 +161,6 @@ def test_every_result_other_than_an_error_code_is_listed_in_the_guide():
         "workspace_gone",
         "workspace_rebuilding",
         "workspace_stopped",
-        "workspace_paused",
         "signed_out",
         "service_closing",
         "forwarding_off",

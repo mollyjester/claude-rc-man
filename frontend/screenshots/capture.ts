@@ -224,7 +224,7 @@ const STOPPED = {
   ports: [],
 };
 
-// alice's workspaces on Everyone's workspaces, in order: running and stoppable, stopped, and
+// alice's workspaces on All workspaces, in order: running and stoppable, stopped, and
 // being stopped.
 const EVERYONE_MIX: Record<string, unknown>[] = [
   {
@@ -727,7 +727,7 @@ const STATES: Record<string, State> = {
       await page.getByRole("button", { name: m.startWorkspaceBusy }).waitFor();
     },
   },
-  // Everyone's workspaces, alice's three as an administrator sees them: one with a running server
+  // All workspaces, alice's three as an administrator sees them: one with a running server
   // that may be stopped, one stopped and one being stopped
   "everyone-stop": {
     pages: ["/admin/workspaces"],
@@ -744,7 +744,7 @@ const STATES: Record<string, State> = {
       await page.getByRole("button", { name: m.stopWorkspaceBusy }).waitFor();
     },
   },
-  // the menu of bob's actions on People
+  // the menu of bob's actions on Users
   "person-menu": {
     pages: ["/admin/people"],
     phone: true,
@@ -1012,7 +1012,7 @@ async function plantRepository(context: BrowserContext, id: number) {
   await context.route("**/api/workspaces", (route) => listing(route, id));
 }
 
-// Presses one of a person's actions on the People page, which it is on: the row's own button
+// Presses one of a person's actions on the Users page, which it is on: the row's own button
 // where it is shown, and on a phone, where a row's actions are behind its More actions button,
 // that item of its menu.
 async function personAction(page: Page, email: string, action: string) {

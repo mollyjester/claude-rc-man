@@ -30,6 +30,12 @@ export type AdminPage = {
 // names the page itself; the sidebar, the routes and the attention
 // warning's links are built from it.
 export const ADMIN = {
+  monitor: {
+    path: "/admin/monitor",
+    label: m.navMonitor,
+    element: () => <Monitor />,
+    icon: MonitorIcon,
+  },
   people: {
     path: "/admin/people",
     label: m.navUsers,
@@ -42,12 +48,6 @@ export const ADMIN = {
     element: () => <Everyone />,
     icon: ServersIcon,
   },
-  monitor: {
-    path: "/admin/monitor",
-    label: m.navMonitor,
-    element: () => <Monitor />,
-    icon: MonitorIcon,
-  },
   versions: {
     path: "/admin/claude",
     label: m.navVersions,
@@ -55,17 +55,17 @@ export const ADMIN = {
     icon: TagIcon,
   },
   audit: { path: "/admin/audit", label: m.navAudit, element: () => <Audit />, icon: AuditIcon },
-  rcman: {
-    path: "/admin/rcman",
-    label: m.navRcman,
-    element: () => <Upgrade />,
-    icon: UpgradeIcon,
-  },
   settings: {
     path: "/admin/settings",
     label: m.navServiceSettings,
     element: () => <ServiceSettings />,
     icon: ServiceIcon,
+  },
+  rcman: {
+    path: "/admin/rcman",
+    label: m.navRcman,
+    element: () => <Upgrade />,
+    icon: UpgradeIcon,
   },
 } satisfies Record<string, AdminPage>;
 

@@ -65,9 +65,15 @@ test("administrators get a group of the administrators' pages in the sidebar, in
   const group = within(nav).getByRole("list", { name: m.navAdmin });
   const links = within(group).getAllByRole("link");
   expect(links).toHaveLength(ADMIN_PAGES.length);
-  expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual(
-    ADMIN_PAGES.map((page) => [page.label, page.path]),
-  );
+  expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+    ["Monitor", "/admin/monitor"],
+    ["Users", "/admin/people"],
+    ["All workspaces", "/admin/workspaces"],
+    ["Claude versions", "/admin/claude"],
+    ["Audit trail", "/admin/audit"],
+    ["Service settings", "/admin/settings"],
+    ["rcman release", "/admin/rcman"],
+  ]);
   for (const link of links) expect(link.querySelector("svg.icon")).not.toBeNull();
   // everyone's pages come first, outside the group
   expect(within(nav).getAllByRole("link")).toHaveLength(SIDEBAR.length + ADMIN_PAGES.length);

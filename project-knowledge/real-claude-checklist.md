@@ -85,13 +85,13 @@ runuser -u rcman -- env -i PATH=/usr/bin:/bin HOME=/var/lib/rcman \
 2. **The runtime.** `podman info --format '{{.Host.OCIRuntime.Name}}'` run as `rcman` prints
    `crun`.
 3. **A first workspace.** The first administrator signs in with the address given to the
-   installer and makes a workspace, which reaches ready. The **Claude Code versions** page
+   installer and makes a workspace, which reaches ready. The **Claude versions** page
    shows the newest release of Claude Code installed and approved. The installer ran no
    checks on it, and rolling the approved version out again changes nothing and runs no
    checks: it is checked by [On an installed server](#on-an-installed-server). Where it fails
    there, roll out an older version on that page, which runs rcman's checks against it.
 4. **An address that is not listed.** Sign in to Google with an account that is not on the
-   **People** page: oauth2-proxy refuses it and no page of rcman opens. Add a person for the
+   **Users** page: oauth2-proxy refuses it and no page of rcman opens. Add a person for the
    test, sign in as them, then remove them (`sudo rcman-admin delete`) while their page is
    open: their next request is refused at once, and they cannot sign in again.
 5. **No way to the machine's loopback.** From a shell in a workspace, a connection to
@@ -129,11 +129,15 @@ runuser -u rcman -- env -i PATH=/usr/bin:/bin HOME=/var/lib/rcman \
     `cgroup.controllers` of `user@<rcman's uid>.service` lists `cpu`, `memory` and `pids`. Before
     any limit is set, nothing in the chain from rcman's slices down to a workspace container's
     `libpod-` scope and the cgroup inside it has a limit on memory, CPU or processes. Set a
-    person's limits on the **People** page and a workspace's with `rcman-admin limits`:
+    person's limits on the **Users** page and a workspace's with `rcman-admin limits`:
     `memory.max`, `memory.swap.max`, `cpu.max` and `pids.max` of the person's and the
     workspace's slices, under `user@<rcman's uid>.service` in `/sys/fs/cgroup`, hold them, and
-    the workspace's container is in a `libpod-` scope beneath the workspace's slice. Take them
-    off: the files say `max` again, and the server ran throughout.
+    the workspace's container is in a `libpod-` scope beneath the workspace's slice. Set the
+    workspace's speed below 1 on **All workspaces**: the workspace's slice's `cpu.max` changes
+    at once to the slowed CPU the page names, the stored limits are shown unchanged on the
+    **Users** page, and after `sudo systemctl restart rcman` `cpu.max` holds the slowed CPU
+    again. Set it back to 1, and take the limits off: the files say `max` again, and the server
+    ran throughout.
 11. **The audit reaches the journal.** Change a setting on the **Settings** page:
     `journalctl -u rcman -o cat` has a JSON line for it (`settings.update`, `ok`).
 12. **A short image name in a workspace.** In a workspace's **Terminal** tab,
@@ -141,15 +145,15 @@ runuser -u rcman -- env -i PATH=/usr/bin:/bin HOME=/var/lib/rcman \
     runs it.
 13. **Limits as installed.** `sudo rcman-admin limits <address> --workspace <name> --memory
     <size> --cpu <cpus> --pids <count>` says the limits it set; `sudo rcman-admin limits <address>
-    --workspace <name>` shows them with what is in use; the **People** page's report of the
+    --workspace <name>` shows them with what is in use; the **Users** page's report of the
     person shows tasks in use above none; and the workspace's container is in a `libpod-` scope
     beneath the workspace's slice. Delete that workspace: its slice's files under
     `/sys/fs/cgroup` say `max` again, so a later workspace given the same id inherits nothing.
 14. **A limit below what is in use.** In a workspace's **Terminal** tab, fill memory and keep it
     (for example `head -c <size> /dev/zero | tail` in the background), and read its slice's
-    `memory.current` under `/sys/fs/cgroup`. Set a memory limit below that, on the **People**
+    `memory.current` under `/sys/fs/cgroup`. Set a memory limit below that, on the **Users**
     page and with `rcman-admin limits`: both are refused as below what is in use
-    (`limit_below_use`), naming the use, and the slice's files and the **People** page's report
+    (`limit_below_use`), naming the use, and the slice's files and the **Users** page's report
     are as they were. A limit above the use is then accepted.
 15. **A build's builder in the person's slice.** While a repository's devcontainer.json with a
     Dockerfile is being built, the builder's container (`rcman-build-<id>`) is in a `libpod-`
@@ -215,13 +219,14 @@ runuser -u rcman -- env -i PATH=/usr/bin:/bin HOME=/var/lib/rcman \
       first: it is there again after the Rebuild, the journal has no such line, and the images
       are still listed.
 23. **The installer's refusal before a new range, on a spare machine.** With one workspace
-    ready and another paused, take rcman's lines out of `/etc/subuid` and `/etc/subgid` and run
+    ready and another whose container is paused by hand (`podman pause <container>` as `rcman`),
+    take rcman's lines out of `/etc/subuid` and `/etc/subgid` and run
     `sudo ./install.sh`: it refuses, naming both containers, and changes nothing of Podman's.
-    Run the commands it prints, as root: `podman unpause --all` resumes the paused container
+    Run the commands it prints, as root: `podman unpause --all` unpauses the paused container
     and `podman stop --all` then stops both (`podman ps -a` as `rcman` shows both exited). Run
-    `sudo ./install.sh` again: it adds the range, and once rcman is up the ready workspace is
-    ready again and the paused one is listed as Stopped. Again with no container paused: the
-    same commands, `podman unpause --all` with nothing to resume among them, leave every
+    `sudo ./install.sh` again: it adds the range, and once rcman is up both workspaces are
+    ready again. Again with no container paused: the
+    same commands, `podman unpause --all` with nothing to unpause among them, leave every
     container exited, and write down what `podman unpause --all` prints and its exit status.
 24. **Removal, on a spare machine.** Follow
     [Removing rcman](../docs/installation.md#removing-rcman): the commands that check that
@@ -235,8 +240,8 @@ manager are what is checked, and a container cannot show them. With a person
 added for the test, two workspaces of theirs with their servers running, one
 more workspace whose server is stopped on purpose, a fourth whose server was running
 when the whole workspace was stopped with its **Stop** button (it is listed as Stopped),
-a fifth whose server was running when the workspace was paused with **Pause workspace** (it is
-listed as Paused), and a limit set on one workspace (see [Limits](../docs/users.md#limits)):
+a limit set on one workspace (see [Limits](../docs/users.md#limits)), and another workspace
+slowed (see [Stopping or slowing someone's workspace](../docs/users.md#stopping-or-slowing-someones-workspace)):
 
 1. **Before.** Write down what rcman's Podman lists (`podman ps` as `rcman`) and
    the sessions the account shows in claude.ai/code.
@@ -247,21 +252,19 @@ listed as Paused), and a limit set on one workspace (see [Limits](../docs/users.
    servers that were running are running again, and the one stopped on purpose is
    still stopped. `podman ps` as `rcman` lists the same containers as before.
    The stopped workspace is still listed as Stopped, and its container is not
-   running (`podman ps -a` as `rcman` shows it exited). The paused workspace is listed as
-   Stopped too, its container exited, not paused, and the journal has rcman's line that it was
-   paused and is now stopped.
-5. **The limit holds.** The workspace's limit is shown, and the unit manager has
+   running (`podman ps -a` as `rcman` shows it exited).
+5. **The limit and the speed hold.** The workspace's limit is shown, and the unit manager has
    it again (see [Limits](runtime.md#limits)): the slice's files under `/sys/fs/cgroup` hold
    it, and they were written before the container started (their times, against the
-   container's start in `podman container inspect`).
+   container's start in `podman container inspect`). The slowed workspace's speed is shown as
+   it was set, and its slice's `cpu.max` holds the slowed CPU again.
 6. **The sessions reconnect.** The sessions of the servers that were running
    show again in claude.ai/code, and answer.
 7. **Start the stopped workspace.** Its **Start** button says it is working, then the
    workspace is ready, its container runs, and its server is running again on the approved
    Claude Code version, with the session it had: the same session shows in claude.ai/code,
    and answers with what it held before the stop. Its `postStartCommand`, if it has one,
-   ran (see [the devcontainer guide](../docs/devcontainer.md)). The same for the workspace that
-   was paused: its server is running again, with its session.
+   ran (see [the devcontainer guide](../docs/devcontainer.md)).
 8. **The journal is clean.** `sudo journalctl -u rcman -b` shows no error.
 
 ## Servers surviving an rcman upgrade
@@ -288,44 +291,28 @@ of the default image, a container running in Docker Engine (`docker run -d`):
    images that are kept are still there, and the old nameless images that nothing is built on
    are gone. So is the old default image a workspace was first made from, once that workspace
    has a stored plan and nothing else keeps the image.
-6. **A paused workspace stays paused.** With one more workspace paused before step 2, its
-   server running when it was paused: after the upgrade it is still listed as Paused,
-   `podman ps --filter status=paused` as `rcman` still lists its container with the start time
-   written down, and the versions page still counts its server's version. **Resume workspace**
-   brings it back as in [Pausing and resuming a workspace](#pausing-and-resuming-a-workspace).
-
-## Pausing and resuming a workspace
+## A container paused by hand
 
 On a real machine, or a throwaway rcman on real rootless Podman: the tests' engine has no
-cgroups to freeze, so no automated test pauses a real container. With a workspace of the
-default image whose server is running, a session of it open in claude.ai/code, and in its
-**Terminal** tab a counter writing to a file (`while :; do date >> /rcman/tick; sleep 1; done &`)
-and a Docker Engine container running (`docker run -d busybox sh -c 'while :; do date; sleep 1;
-done'`):
+cgroups to freeze, so no automated test pauses a real container. rcman pauses none, but a Stop,
+a deletion and the restore meet one paused outside it (see
+[runtime.md](runtime.md#stopping-and-starting-a-workspace)). With a workspace of the default
+image whose server is running, a session of it open in claude.ai/code, and a Docker Engine
+container running in it (`docker run -d busybox sh -c 'while :; do date; sleep 1; done'`),
+pause its container as `rcman` (`podman pause <container>`) before each step:
 
-1. **Pause.** **Pause workspace** says **Pausing…**, then the workspace is listed as Paused; the
-   Terminal tab says it was paused, and the **Claude server**, **Ports** and **Files** say it is
-   paused. As `rcman`, `podman ps --filter status=paused` lists its container, and
-   `podman container inspect --format '{{.State.Status}} {{.State.Running}} {{.State.Paused}}'`
-   of it prints `paused false true`. The Monitor's **Containers** shows it Paused, its memory kept.
-2. **Resume.** **Resume workspace** says **Resuming…**, then the workspace is ready; the
-   counter's file and the Docker container's log (`docker logs`) have a gap for the pause and
-   carry on after it, and the session in claude.ai/code answers the next message.
-3. **A long pause.** Pause it again for well beyond Remote Control's keepalive, 30 minutes or
-   more, then resume it: write down what the **Claude server** card shows, and whether the
-   session in claude.ai/code answers the next message, at once or once Claude has reconnected.
-   What a person is told of a long pause in
-   [Pausing and resuming a workspace](../docs/workspaces.md#pausing-and-resuming-a-workspace)
-   follows what is seen here.
-4. **Stop and delete a paused one.** Pause it, then **Stop workspace**: it is resumed and
-   stopped, the Docker container told to stop as at any Stop, and listed as Stopped. Start it,
-   pause it, and delete it with its trash button: it goes, and `podman ps -a` as `rcman` lists
+1. **Restore.** `sudo systemctl restart rcman`: once rcman is up, the workspace is ready, its
+   container running with the start time it had (`podman container inspect`), the Docker
+   container's log (`docker logs`) carries on after a gap, and the session answers the next
+   message.
+2. **Stop.** **Stop workspace**: it is unpaused and stopped, the Docker container told to stop
+   as at any Stop, and listed as Stopped. Start it again.
+3. **An administrator's Stop.** On **All workspaces**, an administrator stops it: as in step 2,
+   and the audit trail records `workspace.stop` as the administrator's. Start it again.
+4. **Delete.** Delete it with its trash button: it goes, and `podman ps -a` as `rcman` lists
    nothing of it.
-5. **An administrator's.** On **Everyone's workspaces**, an administrator pauses, resumes and
-   stops another person's workspace; the audit trail records `workspace.pause`,
-   `workspace.resume` and `workspace.stop` as the administrator's.
-6. **The journal is clean.** `sudo journalctl -u rcman` shows no error, and no "could not be
-   resumed" or "was not paused".
+5. **The journal is clean.** `sudo journalctl -u rcman` shows no error, and no "could not be
+   unpaused".
 
 ## Upgrading from the web interface
 
@@ -565,7 +552,7 @@ deletion or the sign-in page. Before starting, have:
    refusal (`problems.SIGN_IN_REFUSALS`), and none gets further. `journalctl -u rcman` holds no
    line for any of them.
 6. **Removing a person.** With the member signed in with Microsoft in the second browser,
-   remove them on the **People** page, then act in that browser: rcman refuses them as not
+   remove them on the **Users** page, then act in that browser: rcman refuses them as not
    allowed, and reloading the page shows the sign-in page, since the refusal deleted the
    session's cookie. Once the removal has ended, add them back.
 7. **Signing out.** Signed in with Microsoft, **Sign out of rcman** ends the session: opening

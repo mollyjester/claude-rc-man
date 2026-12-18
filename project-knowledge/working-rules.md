@@ -194,8 +194,8 @@ else; this file is the full list. Rules are referred to by their bold name.
   memory only as long as needed.
 - **A person reaches only their own workspaces.** Every route that names a
   workspace finds it among the signed-in person's, and answers as if it were
-  not there otherwise, but for an administrator's: the limits the People page
-  sets, and a Stop, a Pause or a Resume of anyone's workspace; every workspace of a person runs in their own uid
+  not there otherwise, but for an administrator's: the limits and the speed the Users, Monitor
+  and All workspaces pages set, and a Stop of anyone's workspace; every workspace of a person runs in their own uid
   range, and no workspace mounts another's volume. The one exception is the shared space: one
   volume that every workspace mounts, open to everyone and said to be so
   ([runtime.md](runtime.md#the-shared-space)). Only its own container, which mounts nothing else

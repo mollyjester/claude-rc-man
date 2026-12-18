@@ -60,12 +60,18 @@ def test_the_snapshot_has_its_shape(client):
     # a container's limits are the smaller of its workspace's and its person's, null for none
     client.put(
         f"/api/people/{bob}/limits",
-        json={"memory": "2G", "cpu": None, "pids": "500"},
+        json={"memory": "2G", "cpu": "1", "pids": "500"},
         headers=changing(ALICE),
     )
     client.put(
         f"/api/people/{bob}/workspaces/{made['id']}/limits",
         json={"memory": "1G", "cpu": None, "pids": "800"},
+        headers=changing(ALICE),
+    )
+    # and its CPU is the slowed cap its slice is given
+    client.put(
+        f"/api/people/{bob}/workspaces/{made['id']}/speed",
+        json={"speed": "0.5"},
         headers=changing(ALICE),
     )
     monitor_ = client.app.state.monitor
@@ -125,15 +131,17 @@ def test_the_snapshot_has_its_shape(client):
         "id",
         "name",
         "owner",
+        "person",
         "state",
+        "speed",
         "cpu_percent",
         "memory_bytes",
         "tasks",
         "disk_bytes",
         "limits",
     }
-    assert container["owner"] == BOB
-    assert container["limits"] == {"cpu_percent": None, "memory_bytes": 1024**3, "tasks": 500}
+    assert (container["owner"], container["person"], container["speed"]) == (BOB, bob, "0.5")
+    assert container["limits"] == {"cpu_percent": 50, "memory_bytes": 1024**3, "tasks": 500}
     # the host's history, from the sample the round stored
     r = client.get("/api/monitor/history", params={"span": "live"}, headers=as_user(ALICE))
     assert r.status_code == 200, r.text

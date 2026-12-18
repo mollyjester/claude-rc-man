@@ -2804,7 +2804,7 @@ fieldset.span-picker:disabled > .span-choice {
 .chart-peak {
   fill-opacity: 0.32;
 }
-/* The People page's Limits dialog: a part for each scope under a stroke, its title and what
+/* The Users page's Limits dialog: a part for each scope under a stroke, its title and what
    it uses in one row, its three fields side by side. */
 dialog.dialog.large {
   width: 52rem;
@@ -2875,43 +2875,35 @@ code.redirect-uri-address {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-/* Everyone's workspaces: a card for each person, a row for each workspace, its name, its device
-   name, its state's pill, its session and its version, which the row's words wrap under on a
-   phone. */
-.person-workspaces {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.person-workspaces > .list-row {
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-3);
-  padding: var(--space-2) var(--space-4);
-}
-.ws-name {
-  min-width: 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.person-workspaces code,
-.ws-version {
+/* All workspaces: one grid of every workspace, its names in the monospace face, smaller; why its
+   server could not be read in its State cell, and Stop workspace at the row's end. */
+.everyone code {
   font-size: var(--text-small);
 }
-.ws-version {
-  margin-left: auto;
+.everyone .message {
+  margin: var(--space-1) 0;
 }
-/* An administrator's Stop workspace, at the row's end, after the version where there is one. */
-.person-workspaces > .list-row > button {
-  margin-left: auto;
+.everyone td.row-actions {
+  text-align: end;
 }
-.person-workspaces > .list-row > .ws-version + button {
-  margin-left: 0;
+/* A workspace's speed (src/Speed.tsx), on All workspaces and in Monitor's Containers: its field,
+   as narrow as a speed, and the icon button that sets it, side by side; a refusal under them. */
+form.speed {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
 }
-.ws-problem {
-  flex: 1 1 100%;
+form.speed input[type="text"] {
+  width: 4.5rem;
+  font-variant-numeric: tabular-nums;
 }
-.ws-problem .message {
-  margin: 0 0 var(--space-1);
+td.tools {
+  width: 1%;
+  white-space: nowrap;
+}
+.tools > .field-error,
+.tools > .message {
+  white-space: normal;
 }
 /* The Upgrade rcman page: its facts, then under a stroke how the last upgrade went and what
    to do; a commit whole in the monospace face, breaking where it must, and an error line too. */
@@ -2946,7 +2938,7 @@ code.commit,
 .rebuild-list li + li {
   margin-top: var(--space-1);
 }
-/* The Claude Code versions page: the facts beside the newest release and the roll-out. */
+/* The Claude versions page: the facts beside the newest release and the roll-out. */
 .versions-top {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
@@ -3145,9 +3137,6 @@ td.result-failed {
   }
   .card.flush tbody tr:hover > td {
     background: var(--subtle-hover);
-  }
-  .person-workspaces > .list-row:not(.selected):not([aria-current="true"]):hover {
-    background: transparent;
   }
   .docs-toc nav a:not([aria-current="page"]):hover {
     background: var(--subtle-hover);
@@ -3426,7 +3415,7 @@ td.result-failed {
   .card.flush td:not(.wrap) {
     white-space: nowrap;
   }
-  /* People, the audit trail and Monitor's tables (table.stacked): each row a list's row, drawn from the table
+  /* Users, All workspaces, the audit trail and Monitor's tables (table.stacked): each row a list's row, drawn from the table
      itself, whose roles the markup says outright; the column headings kept for assistive
      technology only; the row's lead on its first line, with what is done or what came of it at
      the right; under it, muted, the rest one after another, its column's name (data-label)
@@ -3539,8 +3528,8 @@ td.result-failed {
     /* biome-ignore lint/suspicious/noDuplicateProperties: the one above is the fallback for a browser that cannot read alternative text, and drops this one */
     content: attr(data-label) " " / "";
   }
-  /* People: a limit not set is left out; the row's actions, More actions, at its right across
-     both lines, the room for it kept */
+  /* Users: a limit not set is left out, as is a value All workspaces lacks; the row's actions,
+     More actions, at its right across both lines, the room for it kept */
   .card.flush table.stacked td.unset {
     display: none;
   }
@@ -3580,6 +3569,23 @@ td.result-failed {
   }
   table.stacked .person-menu {
     display: block;
+  }
+  /* a workspace's speed on a line of its own after the rest, All workspaces' Stop at its right */
+  table.stacked > tbody > tr:has(> td.tools)::after {
+    content: "";
+    order: 3;
+    flex-basis: 100%;
+  }
+  .card.flush table.stacked td.tools {
+    order: 4;
+    width: auto;
+    padding-top: var(--space-1);
+  }
+  .card.flush table.stacked.everyone td.row-actions {
+    position: static;
+    order: 5;
+    margin-left: auto;
+    padding-top: var(--space-1);
   }
   /* the Limits dialog's fields one under another */
   .limits-fields {

@@ -41,6 +41,7 @@ def _atleast_minimum(parse: Callable[[str], int]) -> AfterValidator:
 Memory = Annotated[ruled(rules.MEMORY), _atleast_minimum(limits.parse_memory)]
 Cpu = Annotated[ruled(rules.CPU), _atleast_minimum(limits.parse_cpu)]
 Pids = Annotated[ruled(rules.PIDS), _atleast_minimum(limits.parse_pids)]
+Speed = Annotated[ruled(rules.SPEED), _atleast_minimum(limits.parse_speed)]
 
 
 class NewPerson(BaseModel):
@@ -66,6 +67,13 @@ class LimitsBody(BaseModel):
 
     def held(self) -> limits.Limits:
         return limits.parse(self.memory, self.cpu, self.pids)
+
+
+class SpeedBody(BaseModel):
+    speed: Speed = Field(
+        description="The part of the CPU it may use that the workspace is given, from 0.01 to "
+        "1, with at most two decimals; 1 is not slowed."
+    )
 
 
 def shown(person: people.Person, workspaces: int) -> dict:
@@ -194,3 +202,25 @@ def set_workspace_limits(
     record.target = f"{found.email}/{owned.name} {held.describe()}"
     request.app.state.workspaces.set_limits(found, owned.id, held)
     return {"limits": held.text()}
+
+
+@router.put("/{person}/workspaces/{workspace}/speed")
+def set_speed(
+    person: PersonId,
+    workspace: WorkspaceId,
+    body: SpeedBody,
+    request: Request,
+    record: Record = Depends(Recorder("workspace.speed")),
+) -> dict:
+    """Slow one of the person's workspaces while it runs, or let it run at full speed again
+    (``1``): its slice is given that part of the CPU it may use, the stricter of its own CPU limit
+    and its person's, or the whole machine's, while the limits stay as they are. It lasts until
+    it is changed, through stops, rebuilds and restarts. Answered with the speed and the CPU the
+    slice is given, in cores (``cpu``). A slice that cannot be set changes nothing
+    (``limits_not_applied``)."""
+    found = found_person(request, person)
+    owned = request.app.state.workspaces.owned(found.id, workspace)
+    percent = limits.parse_speed(body.speed)
+    record.target = f"{found.email}/{owned.name} speed={limits.format_speed(percent)}"
+    cpu = request.app.state.workspaces.set_speed(found, owned.id, percent)
+    return {"speed": limits.format_speed(percent), "cpu": limits.format_cpu(cpu)}

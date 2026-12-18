@@ -92,6 +92,7 @@ EXAMPLES = (
     "https://github.com/o/r",
     "1G",
     "1.5",
+    "0.5",
     "10",
     "0b1c2d3e-4f5a-6b7c-8d9e-0f1a2b3c4d5e",
     KEY,

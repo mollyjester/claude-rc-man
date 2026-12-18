@@ -45,6 +45,15 @@ export const RefreshIcon = () => (
   </Icon>
 );
 
+// A speedometer: a dial open at its foot, its needle turned towards fast from its hub.
+export const GaugeIcon = () => (
+  <Icon>
+    <path d="M2.8 12.5A6 6 0 1 1 13.2 12.5" />
+    <path d="M8.7 8.8 11 6.5" />
+    <circle cx="8" cy="9.5" r="1" />
+  </Icon>
+);
+
 export const UpIcon = () => (
   <Icon>
     <path d="M8 13V3M4.5 6.5 8 3l3.5 3.5" />
@@ -122,7 +131,7 @@ export const PeopleIcon = () => (
   </Icon>
 );
 
-// Two stacked servers: everyone's workspaces and their servers.
+// Two stacked servers: All workspaces and their servers.
 export const ServersIcon = () => (
   <Icon>
     <rect x="2.5" y="2.5" width="11" height="4.5" rx="1" />

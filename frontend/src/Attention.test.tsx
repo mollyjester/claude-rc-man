@@ -23,7 +23,7 @@ const UNRECOGNISED = {
   ],
 };
 
-test("administrators are told whose workspace's server is on an unrecognised screen, with a link to everyone's workspaces", async () => {
+test("administrators are told whose workspace's server is on an unrecognised screen, with a link to All workspaces", async () => {
   api(ADMIN_USER, UNRECOGNISED);
   renderApp();
   const banner = await screen.findByRole("region", { name: m.attentionTitle });

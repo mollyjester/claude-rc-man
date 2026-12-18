@@ -68,7 +68,7 @@ const STALE = new Set([
 const isFailed = (report: Report, version: string) =>
   report.failed.some((f) => f.version === version);
 
-// The Claude Code versions page, for administrators: what is approved, what is installed and
+// The Claude versions page, for administrators: what is approved, what is installed and
 // running, the servers on another version, the versions marked as failed, and the roll-out of a
 // version. A roll-out is one request that lasts as long as the checks do, so the page says it is
 // working, and offers no second one meanwhile; the server refuses a second one regardless. A
