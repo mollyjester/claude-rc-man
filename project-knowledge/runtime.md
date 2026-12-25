@@ -599,6 +599,18 @@ says is for colleagues in
   itself, a Rebuild's putting back of the old container among them.
 - **New text.** The installer renames a changed file over the old one, so a container keeps
   the file it was started with until its next start, which binds the new one.
+- **Where links start.** `COMMON` tells Claude to give a file as a link into the **Files** tab, and
+  the text is the same in every workspace, so the start of the link, `Settings.public_origin` and
+  the workspace's id, is in a file of its own, `instructions.links`:
+  `/rcman/claude/rules/rcman.md` (`Layout.config` and `LINKS_FILE`), which Claude Code reads into
+  every session as the person's own rules, without an approval; reading a variable of the environment
+  would ask for one. `Workspaces._write_links` writes it before each start of a server, through a
+  temporary file renamed over it, ended in the workspace after `LINKS_SECONDS`. The start holds
+  two locks meanwhile and does not need the file, so whatever fails is a warning in the
+  [journal](../docs/journal.md) and nothing else. A `rules` that is a link is left alone: two
+  workspaces' links into the shared space would lead both to one file. The file is the person's to
+  change, holds nothing secret, and stays on the volume when a later write fails. `COMMON` says
+  what to do without it.
 - **An image's own managed path.** `image_facts` reads, through `podman cp`, the first tar
   header of each of `instructions.PATHS` (`/etc`, `/etc/claude-code`, then `MANAGED`) as far
   as each is a folder, stopping podman after it (`ImageFacts.managed`). `podman cp` follows a

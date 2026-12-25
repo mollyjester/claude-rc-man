@@ -20,6 +20,7 @@ import dataclasses
 import json
 import logging
 import re
+import shlex
 import sqlite3
 import threading
 import time
@@ -28,7 +29,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from helpers import git_run, instructions, rules
-from rcman import builder, db, devcontainer, forwards, limits, people
+from rcman import builder, db, devcontainer, files, forwards, limits, people
 from rcman.channel import (
     REQUEST_TIMEOUT,
     Channel,
@@ -178,6 +179,20 @@ LIBC_PROBE = (
 # Tells whether the image has a /bin/sh to run a command written as a string with.
 SHELL_PROBE = "[ -x /bin/sh ] && echo image || echo mounted"
 IMAGE_SHELL = "/bin/sh"
+# Writes its standard input into the file $2 of the folder $1 of Claude's rules, made where it is
+# not there, through the temporary file $3 beside it (``Workspaces._write_links``). A folder that
+# is a link is left alone: two workspaces whose rules lead to one folder of the shared space
+# would each write their own over the other's.
+LINKS_FOLDER_IS_LINK = 10
+LINKS_SCRIPT = (
+    f'[ -L "$1" ] && exit {LINKS_FOLDER_IS_LINK}; '
+    '@MKDIR@ -p "$1" && @CAT@ > "$1/$3" && @MV@ -f -T "$1/$3" "$1/$2" && exit 0; '
+    '@RM@ -f "$1/$3"; exit 1'
+)
+# How long that may take before it is ended in the workspace, and how much longer its answer is
+# waited for: short, as a server's start waits for it and does not need it.
+LINKS_SECONDS = 5
+LINKS_MARGIN_SECONDS = 2
 # The words of git's by which a failed clone's cause is recognised, in the order they are
 # looked for: a sign-in asked for or refused, a repository GitHub does not have, no network.
 CLONE_CAUSES = (
@@ -3202,6 +3217,7 @@ class Workspaces:
             live = server.tmux.exists() and server.tmux.exit_status() is None
             if not live:
                 self._seed(workspace, account)
+                self._write_links(workspace)
             pinned = False
             try:
                 if not live:
@@ -3271,6 +3287,38 @@ class Workspaces:
         )
         if written.code != 0:
             raise RuntimeFailed(written.err.decode("utf-8", "replace").strip())
+
+    def _write_links(self, workspace: Workspace) -> None:
+        """Write where links to the workspace's files start (``instructions.links``) among
+        Claude's rules, for the sessions of the server about to start; the person's own rules
+        beside it are not touched. The server starts without it: what fails is only logged, and
+        the write is ended in the workspace after LINKS_SECONDS."""
+        name = workspace.container
+        layout = self.runtime.layout(name)
+        script = LINKS_SCRIPT
+        for tool in ("mkdir", "cat", "mv", "rm"):
+            script = script.replace(f"@{tool.upper()}@", shlex.join(layout.tool(tool)))
+        limit = [*layout.tool("timeout"), "-s", "KILL", str(LINKS_SECONDS)]
+        folder, _, file = f"{layout.config}{instructions.LINKS_FILE}".rpartition("/")
+        argv = [*limit, layout.shell, "-c", script, "sh", folder, file, files.temporary_name()]
+        text = instructions.links(self.settings.public_origin, workspace.id)
+        try:
+            written = self.runtime.exec(
+                name, argv, stdin=text.encode(), timeout=LINKS_SECONDS + LINKS_MARGIN_SECONDS
+            )
+        except (RuntimeFailed, RuntimeUnavailable) as error:
+            why = str(error)
+        else:
+            if written.code == 0:
+                return
+            why = f"exit {written.code}: {written.err.decode('utf-8', 'replace').strip()}"
+            if written.code == LINKS_FOLDER_IS_LINK:
+                why = f"{folder} is a link"
+        log.warning(
+            "workspace %s: where links to its files start was not written for Claude: %s",
+            workspace.id,
+            why,
+        )
 
     def _still_ready(self, workspace_id: int) -> None:
         """Refuse what reaches the workspace's server once it is no longer ready: called under

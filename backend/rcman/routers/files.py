@@ -1,9 +1,10 @@
-"""A workspace's files, under ``/api/workspaces/{workspace}/files``: a folder listed, a download
-checked, a file or a folder downloaded (a folder as a zip), a file opened in the page, entries
-chosen of a folder downloaded as one zip or deleted, and a file uploaded into a folder. The
-shared space's routes (routers/shared.py) are the same functions over another place (transfers.py
-``Place``). Every path is resolved in the place by files.py's one resolver before anything else,
-and a transfer is streamed through it (transfers.py), never held whole here.
+"""A workspace's files, under ``/api/workspaces/{workspace}/files``: a folder listed, or the one
+a file is in, a download checked, a file or a folder downloaded (a folder as a zip), a file
+opened in the page, entries chosen of a folder downloaded as one zip or deleted, and a file
+uploaded into a folder. The shared space's routes (routers/shared.py) are the same functions over
+another place (transfers.py ``Place``). Every path is resolved in the place by files.py's one
+resolver before anything else, and a transfer is streamed through it (transfers.py), never held
+whole here.
 
 A download, an upload and a delete are each recorded once, as they are let through, before their
 first byte or before anything is deleted (``scope="function"``): the row says it was let through,
@@ -57,6 +58,13 @@ _PATH = ruled(rules.FILES_PATH.or_empty(), max_length=rules.MAX_FILES_PATH_LENGT
 _NAME = ruled(rules.FILE_NAME, max_length=rules.MAX_FILE_NAME_LENGTH)
 FilesPath = Annotated[
     _PATH, Query(description="The path in these files, from their top; empty for the top.")
+]
+ListedPath = Annotated[
+    ruled(rules.FILES_LINK_PATH.or_empty(), max_length=rules.MAX_FILES_PATH_LENGTH),
+    Query(
+        description="The path of a folder or a file in these files, from their top or in full, "
+        "as programs there see it; empty for the top."
+    ),
 ]
 FileName = Annotated[_NAME, Query(description="The file's name in the folder.")]
 Overwrite = Annotated[
@@ -309,13 +317,59 @@ async def _refusal(stream: Stream, otherwise: str) -> str:
 # --- the operations, in any place ----------------------------------------------------------
 
 
+def _from_top(place: Place, path: str) -> str:
+    """``path``, in full or from the top of the place's files, as one from the top, without a
+    slash at either end; a full path must be the top's or one under it."""
+    top = place.layout.volume
+    if path.startswith("/"):
+        if path != top and not path.startswith(f"{top}/"):
+            raise Problem("file_path_refused")
+        path = path.removeprefix(top)
+    return path.strip("/")
+
+
 def listed(place: Place, path: str) -> dict:
-    """The answer of a listing."""
+    """The answer of a listing: of the folder ``path``, or, where it names a file, of the folder
+    the file is in, with the ``file`` as opening it judges it. Where nothing of the name is there,
+    its folder is listed and the name is ``missing``. A path refused, and one whose folder cannot
+    be listed either, keeps its refusal."""
+    path = _from_top(place, path)
+    try:
+        return _folder(place, path)
+    except Problem as problem:
+        refused = problem
+    folder, _, name = path.rpartition("/")
+    if refused.code not in ("not_a_folder", "file_not_found") or name in ("", ".", ".."):
+        raise refused
+    try:
+        kind = _kind(place, path)
+    except Problem as problem:
+        if problem.code != "file_not_found":
+            raise
+        kind = None
+    if kind is not None and kind.kind != "file":
+        raise refused
+    try:
+        answer = _folder(place, folder.rstrip("/"))
+    except Problem as problem:
+        raise (refused if problem.code in REFUSALS.values() else problem) from None
+    if kind is not None:
+        return {**answer, "file": {"name": name, "image": kind.image() is not None}}
+    # A link that leads nowhere is not found either, and is there.
+    if any(entry["name"] == name for entry in answer["entries"]):
+        raise refused
+    return {**answer, "missing": name}
+
+
+def _folder(place: Place, path: str) -> dict:
+    """The listing of the folder ``path``, which names no file."""
     found = files.parse_listing(
         _asked(place, files.list_argv(place.layout, path)).out, place.layout
     )
     answer = {
         "path": path,
+        "file": None,
+        "missing": None,
         "entries": [
             {
                 "name": e.name,
@@ -531,14 +585,17 @@ def _place(request: Request, person: int, workspace: int) -> Place:
 def listing(
     request: Request,
     workspace: WorkspaceId,
-    path: FilesPath,
+    path: ListedPath,
     identity: Identity = Depends(current_user),
 ) -> dict:
     """The folder ``path``: its entries, folders first, at most ``files.LISTING_CAP`` of them,
     each with whether it is ``deletable`` and ``downloadable``, and how many ``more`` there are;
     ``now`` and each entry's ``changed`` by the workspace's clock, in seconds since the epoch; and
     at the top only, the names rcman keeps there (``reserved``), which are never listed and cannot
-    be uploaded."""
+    be uploaded. Where ``path`` names a file, the folder it is in, with the ``file``: its ``name``
+    and whether it opens as an ``image``, whether or not it is among the entries; and where nothing
+    of its name is there, that folder with the name ``missing``. The answer's ``path`` is always
+    the folder's, from the top."""
     return listed(_place(request, identity.person, workspace), path)
 
 

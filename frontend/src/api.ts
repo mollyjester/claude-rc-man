@@ -255,7 +255,8 @@ export const api = {
   delete: <T>(path: string, query?: Query) => request<T>("DELETE", path, undefined, query),
   openTerminal,
   // Files, at the base address of a workspace's or the shared space's (filesOf, SHARED_FILES): a
-  // folder listed, a download looked at before it starts, of one path or of several entries of a
+  // folder listed, or the one a file is in by the file's path, either from the top or in full, as a
+  // link has it, a download looked at before it starts, of one path or of several entries of a
   // folder, a file opened in the page, its bytes typed as the server judged them, until `signal`
   // ends it, entries of a folder deleted, and a file uploaded into a folder, its body the file as
   // it is; with no progress, since only fetch can be told not to follow the sign-in's redirect.

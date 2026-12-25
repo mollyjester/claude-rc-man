@@ -21,7 +21,8 @@ class Settings(BaseSettings):
 
     public_origin: str = Field(
         description="The scheme, host and port browsers use to reach rcman, such as "
-        "https://rcman.example.com. Requests that change something must come from it."
+        "https://rcman.example.com. Requests that change something must come from it, and the "
+        "links Claude gives to a workspace's files start with it."
     )
     database: Path = Field(Path("/var/lib/rcman/rcman.db"), description="The SQLite database file.")
     allowed_emails: Path = Field(

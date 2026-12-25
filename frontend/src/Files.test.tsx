@@ -37,6 +37,8 @@ const NOW = 1_800_000_000;
 // The folder work, as the server lists it: folders first.
 const WORK = {
   path: "work",
+  file: null,
+  missing: null,
   entries: [
     { name: "node_modules", kind: "folder", size: null, changed: NOW - 7200, target: null },
     { name: "a.txt", kind: "file", size: 2048, changed: NOW - 300, target: null },
@@ -67,6 +69,31 @@ async function filesOfWork() {
 
 const fileInput = () => document.querySelector<HTMLInputElement>('input[type="file"]')!;
 const file = (name: string) => new File([`planted ${name}`], name, { type: "text/plain" });
+// What the address says of the Files tab, but for which workspace and tab it is.
+const placeIn = (search: string) =>
+  Object.fromEntries(
+    [...new URLSearchParams(search)].filter(([name]) => !["workspace", "tab"].includes(name)),
+  );
+const text = (content: string) => new Blob([content], { type: "text/plain;charset=utf-8" });
+
+// Runs with the object URLs of images, which jsdom has not, each numbered as it is made.
+async function withImages(run: (made: () => number, revoked: () => unknown[]) => Promise<void>) {
+  const { createObjectURL, revokeObjectURL } = URL;
+  let made = 0;
+  const revoked: unknown[] = [];
+  Object.assign(URL, {
+    createObjectURL: () => `blob:${++made}`,
+    revokeObjectURL: (url: string) => revoked.push(url),
+  });
+  try {
+    await run(
+      () => made,
+      () => revoked,
+    );
+  } finally {
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
+  }
+}
 
 test("Download asks first, then starts the browser's download", async () => {
   const download = vi.spyOn(browser, "download").mockImplementation(() => {});
@@ -84,18 +111,19 @@ test("Download asks first, then starts the browser's download", async () => {
   }
 });
 
-test("a file's name opens it as text", async () => {
+test("a file's name opens it as text, which the address names while it is open", async () => {
   const download = vi.spyOn(browser, "download").mockImplementation(() => {});
   try {
     const fake = filesApi({
-      [`GET ${FILES}/open`]: new Blob(["<b>not bold</b>\n"], { type: "text/plain;charset=utf-8" }),
+      [`GET ${FILES}/open`]: text("<b>not bold</b>\n"),
       [`GET ${FILES}/download/check`]: { kind: "file", name: "a.txt", size: 2048 },
     });
-    const { list } = await filesOfWork();
+    const { list, location } = await filesOfWork();
     const name = within(list).getByRole("button", { name: "a.txt" });
     await userEvent.click(name);
     const dialog = await screen.findByRole("dialog", { name: "a.txt" });
     expect(await within(dialog).findByText("<b>not bold</b>")).toBeInTheDocument();
+    expect(placeIn(location().search)).toEqual({ path: "work/a.txt" });
     expect(fake.made("GET", `${FILES}/open`)[0].query.get("path")).toBe("work/a.txt");
     await userEvent.click(within(dialog).getByRole("button", { name: m.filesOpenDownload }));
     await waitFor(() =>
@@ -103,18 +131,63 @@ test("a file's name opens it as text", async () => {
     );
     expect(dialog).not.toBeInTheDocument();
     expect(name).toHaveFocus();
+    expect(placeIn(location().search)).toEqual({ path: "work" });
+    expect(fake.made("GET", FILES)).toHaveLength(1); // the folder, listed once
   } finally {
     download.mockRestore();
   }
 });
 
-test("an image opens in a viewer that moves between the folder's images, zooms and hides its controls", async () => {
-  // jsdom has neither of these; each image's URL is numbered as it is made
-  const { createObjectURL, revokeObjectURL } = URL;
-  let made = 0;
-  const revoked = vi.fn();
-  Object.assign(URL, { createObjectURL: () => `blob:${++made}`, revokeObjectURL: revoked });
+test("a link to a text file opens it at its line, and closing it leaves its folder", async () => {
+  // jsdom scrolls nothing and has no such method
+  const scrolled = vi.fn();
+  Object.assign(Element.prototype, { scrollIntoView: scrolled });
   try {
+    const fake = filesApi({
+      [`GET ${FILES}`]: { ...WORK, file: { name: "a.txt", image: false } },
+      [`GET ${FILES}/open`]: text("one\ntwo\nthree\n"),
+    });
+    const { location } = renderApp("/?workspace=1&tab=files&path=%2Frcman%2Fwork%2Fa.txt&line=2");
+    const dialog = await screen.findByRole("dialog", { name: "a.txt" });
+    const line = await within(dialog).findByText("two");
+    expect(line.tagName).toBe("MARK");
+    expect(line.parentElement!.textContent).toBe("one\ntwo\nthree\n");
+    expect(scrolled.mock.contexts).toEqual([line]);
+    expect(fake.made("GET", `${FILES}/open`)[0].query.get("path")).toBe("work/a.txt");
+    await userEvent.click(within(dialog).getByRole("button", { name: m.closeDialog }));
+    expect(dialog).not.toBeInTheDocument();
+    expect(placeIn(location().search)).toEqual({ path: "work" });
+    const list = screen.getByRole("list", { name: m.filesAt("work") });
+    expect(within(list).getByRole("button", { name: "a.txt" })).toHaveFocus();
+    expect(fake.made("GET", FILES)).toHaveLength(1);
+  } finally {
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  }
+});
+
+test("a link to an image its folder does not list opens it in the viewer", () =>
+  withImages(async () => {
+    const fake = filesApi({
+      [`GET ${FILES}`]: { ...WORK, more: 1, file: { name: "far.png", image: true } },
+      [`GET ${FILES}/open`]: new Blob(["planted"], { type: "image/png" }),
+    });
+    renderApp("/?workspace=1&tab=files&path=work/far.png");
+    const viewer = await screen.findByRole("dialog", { name: "far.png" });
+    expect(await within(viewer).findByRole("img", { name: "far.png" })).toBeInTheDocument();
+    expect(viewer).toHaveTextContent(m.viewerCount(1, 1));
+    expect(fake.made("GET", FILES)).toHaveLength(1);
+  }));
+
+test("a link to a file that is not there shows its folder and says so", async () => {
+  filesApi({ [`GET ${FILES}`]: { ...WORK, missing: "gone.txt" } });
+  renderApp("/?workspace=1&tab=files&path=work/gone.txt");
+  expect(await screen.findByText(m.filesMissing("gone.txt"))).toBeInTheDocument();
+  const list = screen.getByRole("list", { name: m.filesAt("work") });
+  expect(within(list).getByText("a.txt")).toBeInTheDocument();
+});
+
+test("an image opens in a viewer that moves between the folder's images, zooms and hides its controls", () =>
+  withImages(async (made, revoked) => {
     const entry = (name: string, image: boolean) => ({
       ...{ name, kind: "file", size: 1, changed: NOW, target: null },
       ...{ deletable: true, downloadable: true, image },
@@ -124,7 +197,7 @@ test("an image opens in a viewer that moves between the folder's images, zooms a
       [`GET ${FILES}`]: { ...WORK, entries: listed },
       [`GET ${FILES}/open`]: new Blob(["planted"], { type: "image/png" }),
     });
-    const { list } = await filesOfWork();
+    const { list, location } = await filesOfWork();
     await userEvent.click(within(list).getByRole("button", { name: "b.png" }));
     const viewer = await screen.findByRole("dialog", { name: "b.png" });
     const shown = (name: string) => within(viewer).findByRole("img", { name });
@@ -135,7 +208,8 @@ test("an image opens in a viewer that moves between the folder's images, zooms a
     await shown("c.png");
     expect(viewer).toHaveAccessibleName("c.png");
     expect(fake.made("GET", `${FILES}/open`).at(-1)?.query.get("path")).toBe("work/c.png");
-    expect(revoked).toHaveBeenCalledWith("blob:1");
+    await waitFor(() => expect(placeIn(location().search)).toEqual({ path: "work/c.png" }));
+    expect(revoked()).toContain("blob:1");
     // a swipe to the right goes back
     const image = await shown("c.png");
     fireEvent.touchStart(image, { touches: [{ clientX: 100, clientY: 100 }] });
@@ -155,11 +229,10 @@ test("an image opens in a viewer that moves between the folder's images, zooms a
     await userEvent.click(await shown("c.png"));
     await userEvent.click(within(viewer).getByRole("button", { name: m.closeDialog }));
     expect(viewer).not.toBeInTheDocument();
-    expect(revoked).toHaveBeenLastCalledWith(`blob:${made}`);
-  } finally {
-    Object.assign(URL, { createObjectURL, revokeObjectURL });
-  }
-});
+    expect(revoked().at(-1)).toBe(`blob:${made()}`);
+    expect(placeIn(location().search)).toEqual({ path: "work" });
+    expect(fake.made("GET", FILES)).toHaveLength(1);
+  }));
 
 test("a folder over the limit is refused beside its row, and nothing downloads", async () => {
   const download = vi.spyOn(browser, "download").mockImplementation(() => {});
@@ -333,7 +406,7 @@ test("the shared space is shown from its own address while the workspace is stop
 
 test("an upload that ends after another folder is opened leaves that folder shown", async () => {
   let finish = () => {};
-  const TOP = { path: "", entries: [], more: 0, now: NOW, reserved: [] };
+  const TOP = { ...WORK, path: "", entries: [], reserved: [] };
   filesApi({
     [`GET ${FILES}`]: (call) => (call.query.get("path") === "" ? TOP : WORK),
     [`PUT ${FILES}`]: (call) =>

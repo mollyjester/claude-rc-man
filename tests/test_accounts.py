@@ -11,7 +11,8 @@ from rcman import db, people
 from rcman import runtime as rt
 
 from devtools import fake_claude as fake
-from tests.conftest import ALICE, BOB, as_user, changing, made_workspace
+from helpers import instructions
+from tests.conftest import ALICE, BOB, ORIGIN, as_user, changing, made_workspace
 from tests.hang_guard import HANG_GUARD
 
 URL_START = fake.LOGIN_URL_PREFIX
@@ -151,8 +152,17 @@ def test_oauth_account_is_seeded_before_the_server_starts_keeping_every_other_ke
     layout = app.state.workspaces.runtime.layout(rt.container_name(work["id"]))
     config = Path(layout.config) / fake.CONFIG_FILE
     config.write_text(json.dumps({"numStartups": 7, "oauthAccount": {"emailAddress": "old"}}))
+    links = Path(f"{layout.config}{instructions.LINKS_FILE}")
+    own_rule = links.with_name("CLAUDE.md")
+    own_rule.parent.mkdir()
+    own_rule.write_text("mine")
     trusted(app, work)
     assert start(client, work).status_code == 200
+    # Where links to the workspace's files start, beside the person's own rules.
+    link = f"`{ORIGIN}/?workspace={work['id']}&tab=files&path=`"
+    assert link in links.read_text()
+    assert own_rule.read_text() == "mine"
+    assert len(list(own_rule.parent.iterdir())) == 2  # nothing temporary is left
     seeded = json.loads(config.read_text())
     assert seeded["numStartups"] == 7
     assert seeded["oauthAccount"]["emailAddress"] == "work@example.org"

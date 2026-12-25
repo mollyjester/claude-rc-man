@@ -10,15 +10,15 @@ from fastapi import APIRouter, Depends, Request
 from rcman.audit import Record, Recorder
 from rcman.identity import Identity, current_user
 from rcman.routers import files
-from rcman.routers.files import Chosen, FileName, FilesPath, Overwrite, SelectionId
+from rcman.routers.files import Chosen, FileName, FilesPath, ListedPath, Overwrite, SelectionId
 
 router = APIRouter(prefix="/api/shared/files", tags=["files"])
 
 
 @router.get("")
-def listing(request: Request, path: FilesPath, identity: Identity = Depends(current_user)) -> dict:
-    """The folder ``path`` of the shared space, as a workspace's is listed; nothing in it is
-    ``reserved``."""
+def listing(request: Request, path: ListedPath, identity: Identity = Depends(current_user)) -> dict:
+    """The folder ``path`` of the shared space, or the one the file ``path`` is in, as a
+    workspace's is listed; nothing in it is ``reserved``."""
     return files.listed(request.app.state.shared.place(identity.person), path)
 
 

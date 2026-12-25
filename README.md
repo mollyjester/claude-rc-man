@@ -22,7 +22,8 @@ Implemented and tested:
   asks answered.
 - **One Claude sign-in per person**, which every workspace of theirs shares.
 - **Instructions for Claude in every workspace**: what the workspace is, what lasts in it,
-  and where the cloud environment Remote Control describes to Claude differs from it.
+  how to share a file with its owner as a link, and where the cloud environment Remote Control
+  describes to Claude differs from it.
 - **A terminal in each workspace**: a shell in the workspace's panel, as the
   container's own user, one per workspace.
 - **A workspace's files in the browser**: look at images and text, download a file, or a folder or

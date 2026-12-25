@@ -45,6 +45,13 @@ With a person added for the test (`sudo rcman-admin add`):
    system prompt still has the section headed "Your current remote execution
    environment" that the instructions correct; if that heading changed, the
    correction in `backend/rcman/instructions/common.md` is changed with it.
+   Then ask it to make a small picture and share it: it puts the file in
+   `/rcman/scratchpad`, not in the session scratchpad under `/tmp` its system prompt
+   names, and answers with a link that starts as `/rcman/claude/rules/rcman.md`
+   there says, with no approval asked for the link itself. Follow the link on a
+   phone: the picture opens. Ask for a line of a text file: its link opens the
+   file at that line. Open one of the links signed out, through Google and, where
+   it is set up, through Microsoft: each ends at the file.
 6. Restart rcman (`sudo systemctl restart rcman`): the workspaces stay ready,
    and their servers keep running, without anyone doing anything.
 7. Reboot the machine, as [After the host restarts](#after-the-host-restarts)

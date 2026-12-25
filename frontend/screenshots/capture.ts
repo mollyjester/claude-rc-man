@@ -246,6 +246,8 @@ const EVERYONE_MIX: Record<string, unknown>[] = [
 const FILES_NOW = 1_800_000_000;
 const SRC = {
   path: "work/src",
+  file: null,
+  missing: null,
   entries: [
     { name: "components", kind: "folder", size: null, changed: FILES_NOW - 7200, target: null },
     { name: "node_modules", kind: "folder", size: null, changed: FILES_NOW - 86400 * 3 },
@@ -274,6 +276,8 @@ const SRC = {
 const SHARED_FILES = "/api/shared/files";
 const SHARED_TOP = {
   path: "",
+  file: null,
+  missing: null,
   entries: [
     { name: "brand-assets", kind: "folder", size: null, changed: FILES_NOW - 86400 * 5 },
     { name: "old-builds", kind: "folder", size: null, changed: FILES_NOW - 86400 * 41 },
@@ -301,14 +305,15 @@ const sharedTab =
 const PICKED = ["old-builds", "api-export.json", "meeting-notes.txt"];
 
 // The screenshot workspace's Files tab at `path`, `listed` its folder's answer, `routes` the
-// other answers planted, drawn once its rows (or what stands in their place) are.
+// other answers planted, `more` what else the address says, drawn once its rows (or what stands in
+// their place) are.
 const filesTab =
   (
     path: string,
     listed: Record<string, unknown>,
     shownBy: string,
     routes: (page: Page, id: number) => Promise<void> = async () => {},
-    file = "",
+    more: Record<string, string> = {},
   ): Opens =>
   async (page, _path, id) => {
     await page.route(
@@ -317,8 +322,7 @@ const filesTab =
         route.request().method() === "GET" ? route.fulfill({ json: listed }) : route.fallback(),
     );
     await routes(page, id);
-    const query = new URLSearchParams({ workspace: String(id), tab: "files", path });
-    if (file) query.set("file", file);
+    const query = new URLSearchParams({ workspace: String(id), tab: "files", path, ...more });
     await page.goto(`/?${query}`);
     await page.getByText(shownBy, { exact: true }).first().waitFor();
   };
@@ -551,15 +555,23 @@ const STATES: Record<string, State> = {
     },
   },
   // the screenshot workspace's Files tab: a folder, its row main.tsx marked, as from Changes
-  files: { pages: ["/"], opens: filesTab("work/src", SRC, "App.tsx", undefined, "main.tsx") },
+  files: {
+    pages: ["/"],
+    opens: filesTab("work/src", SRC, "App.tsx", undefined, { file: "main.tsx" }),
+  },
+  // a link to a file that is not there
+  "files-missing": {
+    pages: ["/"],
+    opens: filesTab(
+      "work/src/shot.png",
+      { ...SRC, missing: "shot.png" },
+      m.filesMissing("shot.png"),
+    ),
+  },
   // an empty folder
   "files-empty": {
     pages: ["/"],
-    opens: filesTab(
-      "work/new",
-      { path: "work/new", entries: [], more: 0, now: FILES_NOW },
-      m.filesEmpty,
-    ),
+    opens: filesTab("work/new", { ...SRC, path: "work/new", entries: [] }, m.filesEmpty),
   },
   // a stopped workspace's Files tab
   "files-stopped": {
@@ -656,6 +668,24 @@ const STATES: Record<string, State> = {
     pages: ["/"],
     window: true,
     opens: openedFile("App.tsx", "text/plain; charset=utf-8", OPENED_TEXT),
+  },
+  // the same text in a file with a long name, opened by a link at one of its lines
+  "files-open-line": {
+    pages: ["/"],
+    window: true,
+    opens: async (page, path, id) => {
+      const { name } = SRC.entries[5];
+      const listed = { ...SRC, file: { name, image: false } };
+      const answered = async (page: Page, id: number) => {
+        await page.route(
+          (url) => url.pathname === `/api/workspaces/${id}/files/open`,
+          (route) => route.fulfill({ contentType: "text/plain; charset=utf-8", body: OPENED_TEXT }),
+        );
+      };
+      const at = { line: "24" };
+      await filesTab(`work/src/${name}`, listed, name, answered, at)(page, path, id);
+      await page.locator("mark").waitFor();
+    },
   },
   // an image opened in the viewer, the first of the folder's two: the app's own icon
   "files-open-image": {

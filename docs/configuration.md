@@ -18,7 +18,7 @@ settings** page and rcman keeps in its database (see [Monitoring](service-settin
 
 | Variable | What it sets |
 |---|---|
-| `RCMAN_PUBLIC_ORIGIN` | The address browsers use to reach rcman — scheme, host and port, with no path, such as `https://rcman.example.com`. Required. Requests that change something are accepted only when they come from this origin |
+| `RCMAN_PUBLIC_ORIGIN` | The address browsers use to reach rcman — scheme, host and port, with no path, such as `https://rcman.example.com`. Required. Requests that change something are accepted only when they come from this origin. The links Claude gives to a workspace's files start with it, from the next start of the workspace's server (see [What Claude is told in a workspace](workspaces.md#what-claude-is-told-in-a-workspace)) |
 | `RCMAN_DATABASE` | The SQLite database: the people who may use rcman, their workspaces and settings, and the audit trail |
 | `RCMAN_ALLOWED_EMAILS` | The list of addresses oauth2-proxy lets sign in with Google, which rcman writes from its people (see [Adding and removing people](users.md)) |
 | `RCMAN_PODMAN_SOCKET` | The socket of the Podman service workspaces run in: rcman's own user manager's, under `XDG_RUNTIME_DIR`, when unset |

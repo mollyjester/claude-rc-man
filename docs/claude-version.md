@@ -130,10 +130,14 @@ workspace (see
 [What Claude is told in a workspace](workspaces.md#what-claude-is-told-in-a-workspace)). After
 rolling out another
 version, start a server in a workspace of the default image and, in a new session, check that
-Claude knows what it was told, for instance that work in `/rcman` is kept without a push, and
+Claude knows what it was told, for instance that work in `/rcman` is kept without a push; that,
+asked to share a file, it gives a link that starts with rcman's address and names the workspace,
+without asking for an approval for the link; and
 that the text Remote Control adds to its system prompt still has a section headed "Your
-current remote execution environment", the one rcman's instructions correct. If either is not
-so, rcman's instructions do not reach Claude as they should: go back to the previous version
+current remote execution environment", the one rcman's instructions correct. A link that is missing
+or wrong is not the version's fault where the [journal](journal.md) says that where links start was
+not written. If anything else of these is not so,
+rcman's instructions do not reach Claude as they should: go back to the previous version
 and mark the one you rolled out as failed, as
 [Going back to the previous version](#going-back-to-the-previous-version) says.
 

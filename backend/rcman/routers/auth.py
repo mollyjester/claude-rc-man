@@ -3,13 +3,14 @@
 Caddy passes ``/oauth2/start`` and ``/api/auth/*`` to rcman without a sign-in, with the identity
 header stripped (installer/templates/Caddyfile): every route here is public
 (problems.PUBLIC_PATHS) and outside the published API. Caddy sends a request that is not signed
-in to ``/oauth2/start?rd=<the page asked for>``. While Microsoft sign-in is off, that answers
-303 to oauth2-proxy's ``/oauth2/sign_in``, which starts Google's sign-in at once; while it is
-on, it is the sign-in page, a choice of Google or Microsoft, and the words of a refusal when it
-is sent back with ``?error=<code>``. The Microsoft routes answer ``not_found`` while sign-in is
-off, and share one limit on how often they are asked (``new_limit``): past it, they send the
-browser back to the sign-in page with ``too_many_requests`` and a ``Retry-After``. Without
-rcman's secret key, the page offers Google's sign-in alone, as while Microsoft sign-in is off.
+in to ``/oauth2/start?rd=<the page asked for>``, its query and all, unescaped. While Microsoft
+sign-in is off, that answers 303 to oauth2-proxy's ``/oauth2/sign_in``, which starts Google's
+sign-in at once; while it is on, it is the sign-in page, a choice of Google or Microsoft, and the
+words of a refusal when it is sent back with ``?error=<code>``. The Microsoft routes answer
+``not_found`` while sign-in is off, and share one limit on how often they are asked
+(``new_limit``): past it, they send the browser back to the sign-in page with
+``too_many_requests`` and a ``Retry-After``. Without rcman's secret key, the page offers Google's
+sign-in alone, as while Microsoft sign-in is off.
 
 The page is rcman's own, without a script: the built frontend's stylesheet, which index.html
 names, inlined, and its two ``theme-color`` metas copied; with no frontend built it is unstyled.
@@ -35,6 +36,7 @@ router = APIRouter(include_in_schema=False)
 
 START_PATH = "/oauth2/start"
 GOOGLE_PATH = "/oauth2/sign_in"
+RAW_RETURN = "rd=/"  # how a query begins whose page is written as it is, by Caddy
 # Every Microsoft sign-in's start and callback together, from anyone: each makes rcman ask
 # Microsoft, so a page cannot make it ask without end.
 REQUESTS_BURST = 60
@@ -165,17 +167,29 @@ def _page(frontend_dir: Path, return_to: str, refusal: str | None) -> str:
     )
 
 
+def _asked_for(request: Request) -> tuple[str, str | None]:
+    """The page to return to, before ``safe_return``, and a refusal's code. Caddy cannot escape
+    the page it writes after ``rd=``, whose own query so runs on in this one: where the query
+    begins so, with the slash as it is, all the rest is the page, exactly as it came, and nothing
+    in it is this page's. The app's **Sign in again** escapes the slash too, and is read as any
+    parameter."""
+    query = request.scope["query_string"].decode("latin-1")
+    if query.startswith(RAW_RETURN):
+        return query.removeprefix("rd="), None
+    return request.query_params.get("rd", "/"), request.query_params.get("error")
+
+
 @router.get(START_PATH)
-def start(request: Request, rd: str = "/") -> Response:
+def start(request: Request) -> Response:
     """The way into rcman for a browser that is not signed in: Google's sign-in at once while
     Microsoft sign-in is off, and otherwise the sign-in page, with the words of a refusal
     named by ``error``."""
-    return_to = forward.safe_return(rd)
+    asked, error = _asked_for(request)
+    return_to = forward.safe_return(asked)
     state = request.app.state
     # Without the secret key no Microsoft sign-in can be made, so none is offered.
     if not (state.microsoft_settings.settings().enabled and state.sealer.available):
         return _redirect(_with_return(GOOGLE_PATH, return_to))
-    error = request.query_params.get("error")
     refusal = None if error is None else SIGN_IN_REFUSALS.get(error, SIGN_IN_UNFINISHED)
     return HTMLResponse(
         _page(request.app.state.settings.frontend_dir, return_to, refusal),
