@@ -96,7 +96,7 @@ on GitHub in a new tab, whatever state the workspace is in. The panel of a
 workspace that is ready or stopped has three tabs, **Overview**, shown first,
 **Terminal** (see [The terminal](#the-terminal)) and **Files** (see [Files](#files)); the
 arrow keys move between them. The tab you chose is part of the page's address, as the
-workspace is, and so is the folder **Files** shows.
+workspace is, and so is the folder **Files** shows, or the file open there.
 **Overview** has these cards: **Claude server**, which shows the workspace's
 server, or **Start** when it has none, and says why instead if rcman could not
 read the server, or that its container is being made again during a rebuild;
@@ -381,7 +381,7 @@ Claude do that.
 
 The tab shows one folder at a time. Its path leads from **rcman**, the top of the workspace's
 files, or from **Shared**, each part a link back up; a folder's name opens it, a file's name shows
-the file over the page, and the folder shown is part of the page's address. Each row gives the size of a file and how long ago it changed, and
+the file over the page, and the folder shown, or the file open, is part of the page's address. Each row gives the size of a file and how long ago it changed, and
 its download button, named after it. The buttons at the path's side are **Refresh files**,
 **Download**, **Upload** and, apart from them and red, **Delete**. Download and Delete act on the
 entries whose checkboxes are ticked (**Select all** ticks every one listed) and say on what when
@@ -409,9 +409,22 @@ of its own files; **Shared** works all the while, whether or not the workspace h
   [limit on text](service-settings.md#files) an administrator set; a larger one is not
   shown, and the tab gives the limit. A link is judged by the name of the file it leads to. Web pages and
   SVG drawings are shown as their source, never run or drawn. Text is read as UTF-8, so a file in
-  another encoding, or one that is no text, looks garbled. **Download** under a text shown closes it
-  and downloads the file. An image is held in your browser's memory while it is open: a very large
+  another encoding, or one that is no text, looks garbled. A text's name and the
+  cross that closes it stay in view as it scrolls, a long name cut after two lines. **Download**
+  under a text shown closes it and downloads the file. An image is held in your browser's memory while it is open: a very large
   one may be more than a phone can hold.
+- Links to a file. A link opens one file, over the folder it is in, such as
+  `https://rcman.example.com/?workspace=12&tab=files&path=/rcman/work/src/app.py&line=120`. Claude
+  gives you such links (see
+  [What Claude is told in a workspace](#what-claude-is-told-in-a-workspace)), and the page's address
+  while a file is open is one. Only you, the workspace's owner, can open it; signed out, you
+  [sign in first](app.md#signing-in-again). While the workspace is stopped, start it, and the file
+  opens once it is up. `path` is the file's path in full, as programs in the workspace know it, or
+  from the top of the files shown (`work/src/app.py`); a file in **Shared** has `&space=shared` as
+  well. `line` marks that line of a text and brings it into view, or the last line where the text is
+  shorter. Closing the file shows its folder, whose list may be too long to hold it. Where the file
+  is not there, as once it was moved or deleted, the tab shows its folder and says that the file was
+  not found; **Refresh files** looks for it again.
 - Viewing images. An image opens over the whole screen, on black, fitted to it, among the images
   of the folder as it was listed when you opened it. Its controls are shown as it opens, and a tap
   or a click on the image hides or shows them: its name and which of how many it is, Close, the
@@ -421,7 +434,7 @@ of its own files; **Shared** works all the while, whether or not the workspace h
   first to the last. `+` or `=` zooms in, `-` out and `0` back to fitted. A zoomed image scrolls
   as a page does, with a finger, the mouse's wheel or the arrow keys, and swiping does not change
   the image until it is fitted again; going to another image fits it. Escape closes it. The viewer
-  has no Download: download an image from its row.
+  has no Download: download an image from its row, where its folder lists it.
 - Downloading. A file downloads as it is, a folder as a zip of its name, with its links kept
   as links and never followed. Several entries ticked download together as one zip, named after the
   folder they are in (`docs-selection.zip`), which unzips to the entries themselves; a link among
@@ -618,6 +631,13 @@ repository's `CLAUDE.md` or in `~/.claude`, are read beside it as usual.
 
 Every workspace's sessions are told:
 
+- that they run in an rcman workspace, and that you, its operator, read them from elsewhere and
+  cannot open a path in it;
+- that a file you should look at is given as a link that opens it in the [Files](#files) tab, at a
+  line where that helps, and that the link goes in the answer, never in commits, issues or pull
+  requests; which files open there, and which as an image or as text; and that a file made for you to
+  look at that does not belong in the repository, such as a screenshot, goes into
+  `/rcman/scratchpad/`, or into another folder you name, and not into `/shared`;
 - where the work folder and `HOME` are, that both last as long as the workspace, and that your
   other sessions in the workspace share the work folder;
 - that what is installed or changed outside `/rcman`, but for `/shared`, lasts only until the
@@ -670,9 +690,19 @@ What else a session is told depends on the workspace's image:
   is rebuilt: that `gh` is there, but not which tools the image has.
 - **Any other image**: nothing more.
 
+How a link to a file starts differs from workspace to workspace, so rcman writes it into a file in
+the workspace, `/rcman/claude/rules/rcman.md`, each time the workspace's server starts, and Claude
+Code reads it into every session without asking for your approval. Put rules of your own in other
+files beside it, since rcman writes this one again. Without it, Claude gives a file's path instead
+of a link. Where `/rcman/claude/rules` is itself a link, rcman writes nothing there, and a file of
+that name found through it may name another workspace. When the [address of rcman](configuration.md)
+changes, Claude's links are right again from the next start of the server, and those given before
+stop working.
+
 When rcman is upgraded with different instructions, a workspace's sessions are told them from
-the next time its container starts, as after the machine restarts or a rebuild. Until then they
-keep what they were told before.
+the next time its container starts: [stop the workspace and start it
+again](#stopping-and-starting-a-workspace) for that. A restart of the machine or a rebuild does it
+too. Until then they keep what they were told before.
 
 Where the instructions are missing from rcman's installation, no workspace is made or rebuilt:
 a new workspace fails, and a Rebuild leaves the container as it was, each saying that the

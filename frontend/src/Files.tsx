@@ -49,8 +49,14 @@ type Entry = {
   downloadable: boolean;
   image: boolean;
 };
+// A file named, and whether it opens as an image.
+type Opened = { name: string; image: boolean };
+// The listing of the folder `path`, from the top; asked for by the path of a file, that is the
+// `file` in it, listed or not, and by one of nothing that is there, its name is `missing`.
 type Listing = {
   path: string;
+  file: Opened | null;
+  missing: string | null;
   entries: Entry[];
   more: number;
   now: number;
@@ -64,8 +70,8 @@ type Deleted = {
 };
 // Whose files are shown: where they are asked for, and what their top is called.
 type Place = { base: string; top: string; shared: boolean };
-// The images of a folder as listed when one of them was opened, and which of them it was.
-type Viewing = { folder: string; names: string[]; start: number };
+// What the address's path names: a folder, or the file or the missing name in it.
+type Named = Pick<Listing, "file" | "missing"> & { folder: string };
 // A refusal about one name: of a row's download, shown under it, or said under the card's head.
 type Refused = { name: string; error: ApiError };
 // The question before an upload: the files to send, and the names among them already there.
@@ -80,6 +86,8 @@ const FILE_EXISTS = "file_exists";
 const FILE_NOT_FOUND = "file_not_found";
 // The address's word for the space everyone shares (`?space=`); the workspace's own has none.
 const SHARED = "shared";
+// A line as the address gives it (`?line=`), counted from one.
+const LINE = /^[1-9]\d*$/;
 // A megabyte and a kilobyte as the server counts the limits: a million bytes and a thousand.
 const MB = 1_000_000;
 const KB = 1000;
@@ -89,6 +97,17 @@ const opensAsFolder = (e: Entry) =>
   e.kind === "folder" || (e.kind === "link" && e.target === "folder");
 const selectable = (e: Entry) => e.deletable || e.downloadable;
 const namesOf = (entries: Entry[]) => entries.map((e) => e.name);
+const asFolder = (folder: string): Named => ({ folder, file: null, missing: null });
+// The query with its path another, and what went with the path before gone: the row marked and the
+// line of the file.
+function withPath(query: URLSearchParams, path: string): URLSearchParams {
+  const next = new URLSearchParams(query);
+  if (path === "") next.delete("path");
+  else next.set("path", path);
+  next.delete("file");
+  next.delete("line");
+  return next;
+}
 // The error with what it is about before its own words.
 const led = (lead: string, error: ApiError) =>
   new ApiError(error.status, error.code, `${lead} ${error.title}`, error.errors, error.extra);
@@ -117,11 +136,10 @@ export function Files({
     switched.current = true;
     setParams(
       (params) => {
-        if (toShared) params.set("space", SHARED);
-        else params.delete("space");
-        params.delete("path");
-        params.delete("file");
-        return params;
+        const next = withPath(params, "");
+        if (toShared) next.set("space", SHARED);
+        else next.delete("space");
+        return next;
       },
       { replace: true },
     );
@@ -139,11 +157,15 @@ export function Files({
   );
 }
 
-// One card of the folder the address names (`?path=`, the top where it names none). At its head
+// One card of the folder the address leads to (`?path=`, the top where it names none): the folder
+// it names, or the one with the file it names, which is then open over the page, at the line it
+// gives (`&line=`), or the one where nothing of the name is, which is said. Only the server tells
+// which (Listing), so a path not met before is asked for, and what each one named is kept: opening
+// a file, moving between images and closing change the address and ask for no listing. At its head
 // the switch between the two spaces, the folder's crumbs, and Refresh, Download, Upload and
 // Delete, the second and the last acting on the entries selected; under it its entries, folders
 // first as the server lists them, each with its checkbox, its size, the time since it changed and
-// its own Download, a file opened over the page by its name; the row the address marks (`&file=`)
+// its own Download, a file opened by its name; the row the address marks (`&file=`)
 // is marked, and focus starts on it. A download is looked at first, and a refusal is shown under
 // its row, or under the head for several; Upload, or files dropped on the card, sends files into
 // the folder shown one by one, after one question for the names already there; Delete asks first.
@@ -164,20 +186,27 @@ function FileBrowser({
   onSpace: (shared: boolean) => void;
 }) {
   const { base, top } = place;
-  const [params] = useSearchParams();
-  const path = params.get("path") ?? "";
-  const marked = params.get("file");
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("path") ?? "";
   const [listing, setListing] = useState<Listing | null>(null);
-  const [refusal, setRefusal] = useState<ApiError | null>(null);
+  // What each path the address held names, and a refused listing with the path it was of.
+  const [known, setKnown] = useState<ReadonlyMap<string, Named>>(new Map());
+  const [refusal, setRefusal] = useState<{ path: string; error: ApiError } | null>(null);
+  const named = known.get(asked);
+  // The folder shown: none while what the address names is not known. What was refused is taken for
+  // a folder, whose crumbs lead back, but not a full path, whose first part is no folder here.
+  const refusedFolder = refusal?.path === asked && !asked.startsWith("/") ? asked : null;
+  const folder = named?.folder ?? refusedFolder;
+  // The file open, only while the tab, whose panel stays on the page, is shown.
+  const file = (shown && named?.file) || null;
+  const marked = named?.file ? null : params.get("file");
+  const line = params.get("line") ?? "";
   const [loading, setLoading] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   // The row whose download is looked at, and whether several entries' is.
   const [preparing, setPreparing] = useState<string | null>(null);
   const [preparingChosen, setPreparingChosen] = useState(false);
   const [refused, setRefused] = useState<Refused | null>(null);
-  // The file opened over the page, and its path; or the images shown over the whole screen.
-  const [opening, setOpening] = useState<{ entry: Entry; path: string } | null>(null);
-  const [viewing, setViewing] = useState<Viewing | null>(null);
   const [asking, setAsking] = useState<Asking | null>(null);
   const [confirming, setConfirming] = useState<Deleting | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -197,38 +226,72 @@ function FileBrowser({
   const opened = useRef(false);
   // The folder and file the marked row was last brought into view for.
   const landed = useRef<string | null>(null);
-  // The folder shown now, and its listing, for what ends after another may have been opened.
-  const shownPath = useRef(path);
-  shownPath.current = path;
+  // Set as a file is opened from its row, to which its dialog gives focus back; and the name of one
+  // closed that a link opened, whose row then takes it.
+  const fromRow = useRef(false);
+  const closed = useRef<string | null>(null);
+  // The folder shown now, for what ends after another may have been opened.
+  const shownPath = useRef(folder);
+  shownPath.current = folder;
 
+  // What the paths named, for load() and the effect that calls it.
+  const knownNow = useRef(known);
+  knownNow.current = known;
+  // The folder listed, or being listed; none where that is not known.
+  const held = useRef<string | null>(null);
   // An answer older than one asked for since is dropped.
   const latest = useRef(0);
-  const load = useCallback(async () => {
-    const mine = ++latest.current;
-    setLoading(true);
-    try {
-      const answer = await api.files.list<Listing>(base, path);
-      if (mine !== latest.current) return;
-      setListing(answer);
-      setRefusal(null);
-      // what is no longer there is no longer selected
-      const there = new Set(namesOf(answer.entries));
-      setPicked((before) => new Set([...before].filter((name) => there.has(name))));
-    } catch (e) {
-      if (mine !== latest.current) return;
-      setListing(null);
-      setRefusal(asApiError(e));
-    } finally {
-      if (mine === latest.current) setLoading(false);
-    }
-  }, [base, path]);
+  const load = useCallback(
+    async (path: string) => {
+      const mine = ++latest.current;
+      held.current = knownNow.current.get(path)?.folder ?? null;
+      setLoading(true);
+      try {
+        const answer = await api.files.list<Listing>(base, path);
+        if (mine !== latest.current) return;
+        const { path: folder, file, missing } = answer;
+        held.current = folder;
+        setKnown((before) =>
+          new Map(before).set(folder, asFolder(folder)).set(path, { folder, file, missing }),
+        );
+        setListing(answer);
+        setRefusal(null);
+        // what is no longer there is no longer selected
+        const there = new Set(namesOf(answer.entries));
+        setPicked((before) => new Set([...before].filter((name) => there.has(name))));
+      } catch (e) {
+        if (mine !== latest.current) return;
+        held.current = null;
+        setKnown((before) => new Map([...before].filter(([asked]) => asked !== path)));
+        setListing(null);
+        setRefusal({ path, error: asApiError(e) });
+      } finally {
+        if (mine === latest.current) setLoading(false);
+      }
+    },
+    [base],
+  );
 
-  const loadNow = useRef(load);
-  loadNow.current = load;
+  // The folder shown, listed again: asked for as the address writes it where that names the folder,
+  // so that the answer is known as the address's whatever has become of the folder.
+  const relist = () => load(named?.file || named?.missing ? named.folder : asked);
+  const loadNow = useRef(relist);
+  loadNow.current = relist;
+  // Refresh does so too, or asks again for what the address names while that is refused or said to
+  // be missing, since it may be there by now, or while the folder shown is not the one listed.
+  const refresh = () => (refusal !== null || missing || !current ? load(asked) : relist());
 
+  // Listed anew once the workspace is up again, whatever was asked for or answered meanwhile.
+  const wasDown = useRef(false);
   useEffect(() => {
-    if (!power) void load();
-  }, [load, power]);
+    if (power) {
+      wasDown.current = true;
+      return;
+    }
+    const known = held.current !== null && !wasDown.current;
+    wasDown.current = false;
+    if (!known || knownNow.current.get(asked)?.folder !== held.current) void load(asked);
+  }, [asked, load, power]);
 
   // What was said of what was done before goes as something else is done.
   const clearSaid = useCallback(() => {
@@ -246,13 +309,22 @@ function FileBrowser({
   useEffect(() => {
     clearSaid();
     setPicked(new Set());
-    setOpening(null);
-    setViewing(null);
     if (opened.current) {
       opened.current = false;
       list.current?.focus();
     }
-  }, [path]);
+  }, [folder]);
+
+  const fileOpen = file !== null;
+  useEffect(() => {
+    if (fileOpen) return;
+    fromRow.current = false;
+    const name = closed.current;
+    if (name === null) return;
+    closed.current = null;
+    const rows = list.current?.querySelectorAll<HTMLElement>("button.entry-name") ?? [];
+    ([...rows].find((row) => row.textContent === name) ?? list.current)?.focus();
+  }, [fileOpen]);
 
   useEffect(() => {
     if (!switched.current) return;
@@ -263,15 +335,15 @@ function FileBrowser({
   // Landing on a marked row: it is brought into view and its Download, not the button its name
   // may be, takes focus, once.
   useEffect(() => {
-    if (!shown || marked === null || listing?.path !== path) return;
-    const at = `${path}\n${marked}`;
+    if (!shown || marked === null || listing === null || listing.path !== folder) return;
+    const at = `${folder}\n${marked}`;
     if (landed.current === at) return;
     landed.current = at;
     const row = list.current?.querySelector<HTMLElement>('li[aria-current="true"]');
     row?.scrollIntoView?.({ block: "nearest" });
     const download = row?.querySelector<HTMLElement>(".entry-action button");
     (download ?? row?.querySelector("a") ?? list.current)?.focus();
-  }, [shown, marked, path, listing]);
+  }, [shown, marked, folder, listing]);
 
   // While the tab is shown, a file dropped outside the card is not opened by the browser.
   useEffect(() => {
@@ -287,20 +359,30 @@ function FileBrowser({
     };
   }, [shown]);
 
-  // The address of a folder of the card: the folder in place of the one shown, no row marked.
-  const at = (folder: string) => {
-    const next = new URLSearchParams(params);
-    if (folder === "") next.delete("path");
-    else next.set("path", folder);
-    next.delete("file");
-    return { search: `?${next}` };
+  // What the card is about to have the address name is known before it does, so that it is not
+  // asked for.
+  const naming = (path: string, what: Named) =>
+    setKnown((before) => new Map(before).set(path, what));
+  // The address of a folder of the card, and what goes with opening it.
+  const at = (folder: string) => ({ search: `?${withPath(params, folder)}` });
+  const open = (to: string) => {
+    opened.current = to !== folder;
+    naming(to, asFolder(to));
   };
-  const open = () => {
-    opened.current = true;
-  };
+  // The address made to name a file of the folder, over the page from then on; or the folder alone.
+  function show(folder: string, file: Opened | null) {
+    const path = file === null ? folder : join(folder, file.name);
+    naming(path, { folder, file, missing: null });
+    setParams((params) => withPath(params, path), { replace: true });
+  }
+  function close() {
+    if (folder === null || file === null) return;
+    if (!fromRow.current) closed.current = file.name;
+    show(folder, null);
+  }
 
   const up = !power;
-  const current = listing !== null && listing.path === path;
+  const current = listing !== null && listing.path === folder;
   const busy = uploading || deleting;
   const canUpload = up && current && !busy;
   const choosable = current ? listing.entries.filter(selectable) : [];
@@ -318,20 +400,22 @@ function FileBrowser({
     setPicked(next);
   }
 
-  // One entry, with what to say once its download has started.
-  async function download(entry: Entry, said = "") {
+  // One entry, with what to say once its download has started. A refusal is said beside its row, or
+  // under the head for a file the listing leaves out, and only while its folder is still shown.
+  async function download(name: string, said = "") {
     if (waiting || listing === null) return;
-    const full = join(listing.path, entry.name);
+    const full = join(listing.path, name);
     clearSaid();
-    setPreparing(entry.name);
+    setPreparing(name);
     try {
       await api.files.check(base, full);
       browser.download(downloadUrl(base, { path: full }));
       if (said && shownPath.current === listing.path) setStatus(said);
     } catch (e) {
-      // said only beside a row of the folder still shown
-      if (shownPath.current === listing.path)
-        setRefused({ name: entry.name, error: asApiError(e) });
+      const error = asApiError(e);
+      if (shownPath.current !== listing.path) return;
+      if (listing.entries.some((e) => e.name === name)) setRefused({ name, error });
+      else setChosenRefusal(<ProblemView error={error} />);
     } finally {
       setPreparing(null);
     }
@@ -345,7 +429,7 @@ function FileBrowser({
     const here = () => shownPath.current === folder;
     const some = going.length < selected.length;
     const said = some ? m.filesDownloadSome(going.length, selected.length) : "";
-    if (going.length === 1) return download(going[0], said);
+    if (going.length === 1) return download(going[0].name, said);
     clearSaid();
     setPreparingChosen(true);
     try {
@@ -493,8 +577,8 @@ function FileBrowser({
   else if (refusal)
     body = (
       <div className="file-browser-refusal">
-        <ProblemView error={refusal} />
-        {path !== "" && <p className="muted">{m.filesGoUp}</p>}
+        <ProblemView error={refusal.error} />
+        {asked !== "" && <p className="muted">{m.filesGoUp}</p>}
       </div>
     );
   else if (listing === null)
@@ -538,20 +622,18 @@ function FileBrowser({
               key={entry.name}
               entry={entry}
               now={listing.now}
-              marked={current && entry.name === marked}
+              marked={current && entry.name === (file?.name ?? marked)}
               picked={current && picked.has(entry.name)}
               preparing={preparing === entry.name}
               refused={refused?.name === entry.name ? refused.error : null}
               to={at(join(listing.path, entry.name))}
               onPick={() => toggle(entry.name)}
-              onOpen={open}
+              onOpen={() => open(join(listing.path, entry.name))}
               onOpenFile={() => {
-                const names = namesOf(listing.entries.filter((e) => e.image));
-                if (entry.image)
-                  setViewing({ folder: listing.path, names, start: names.indexOf(entry.name) });
-                else setOpening({ entry, path: join(listing.path, entry.name) });
+                fromRow.current = true;
+                show(listing.path, { name: entry.name, image: entry.image });
               }}
-              onDownload={() => download(entry)}
+              onDownload={() => download(entry.name)}
             />
           ))}
         </ul>
@@ -580,7 +662,10 @@ function FileBrowser({
     );
   }
 
-  const parts = path === "" ? [] : path.split("/");
+  const parts = folder ? folder.split("/") : [];
+  // Said until the folder's listing has the name after all.
+  const missing =
+    up && current && !listing.entries.some((e) => e.name === named?.missing) && named?.missing;
   let downloadLabel: string = m.filesDownloadSelected;
   if (going.length === 1) downloadLabel = downloadNamed(going[0]);
   else if (going.length > 1) downloadLabel = m.filesDownloadCount(going.length);
@@ -619,7 +704,7 @@ function FileBrowser({
               <Link
                 to={at("")}
                 replace
-                onClick={open}
+                onClick={() => open("")}
                 translate={place.shared ? undefined : "no"}
                 aria-current={parts.length === 0 ? "location" : undefined}
               >
@@ -635,7 +720,7 @@ function FileBrowser({
                 <Link
                   to={at(parts.slice(0, i + 1).join("/"))}
                   replace
-                  onClick={open}
+                  onClick={() => open(parts.slice(0, i + 1).join("/"))}
                   translate="no"
                   aria-current={i === parts.length - 1 ? "location" : undefined}
                 >
@@ -652,7 +737,7 @@ function FileBrowser({
               className={loading ? "subtle icon-button spinning" : "subtle icon-button"}
               aria-label={m.filesRefresh}
               title={m.filesRefresh}
-              onClick={() => void load()}
+              onClick={() => void refresh()}
             >
               <RefreshIcon />
             </button>
@@ -684,7 +769,11 @@ function FileBrowser({
               aria-label={deleteLabel}
               title={deleteLabel}
               aria-disabled={!canDelete}
-              onClick={() => canDelete && setConfirming({ entries: removing, folder: path })}
+              onClick={() =>
+                canDelete &&
+                listing !== null &&
+                setConfirming({ entries: removing, folder: listing.path })
+              }
             >
               <TrashIcon />
             </button>
@@ -694,6 +783,11 @@ function FileBrowser({
       <p className="card-status" role="status">
         {status}
       </p>
+      {missing && (
+        <MessageBar kind="warning" role="alert">
+          <p>{m.filesMissing(missing)}</p>
+        </MessageBar>
+      )}
       {chosenRefusal}
       {failures.map(({ name, error }) => (
         <ProblemView key={name} error={error} />
@@ -722,7 +816,7 @@ function FileBrowser({
         {dropping && (
           <p className="drop-line" aria-hidden="true">
             <UploadIcon />
-            {m.filesDrop(path, top)}
+            {m.filesDrop(folder ?? "", top)}
           </p>
         )}
       </div>
@@ -739,19 +833,29 @@ function FileBrowser({
           chosen(files, 0);
         }}
       />
-      {opening && (
+      {folder !== null && file !== null && !file.image && (
         <OpenDialog
           base={base}
-          path={opening.path}
-          name={opening.entry.name}
+          path={join(folder, file.name)}
+          name={file.name}
+          line={LINE.test(line) ? Number(line) : null}
           onDownload={() => {
-            setOpening(null);
-            void download(opening.entry);
+            close();
+            void download(file.name);
           }}
-          onClose={() => setOpening(null)}
+          onClose={close}
         />
       )}
-      {viewing && <ImageViewer base={base} {...viewing} onClose={() => setViewing(null)} />}
+      {folder !== null && file?.image && (
+        <ImageViewer
+          base={base}
+          folder={folder}
+          images={current ? namesOf(listing.entries.filter((e) => e.image)) : []}
+          name={file.name}
+          onShown={(name) => show(folder, { name, image: true })}
+          onClose={close}
+        />
+      )}
       {asking && (
         <ReplaceDialog
           names={asking.existing}
@@ -983,23 +1087,33 @@ const SWIPE = 48;
 // How far an arrow key moves a zoomed image.
 const PAN = 64;
 
-// The images of a folder, as listed when one was opened (`names`), over the whole screen on
-// black, starting at `start`: one fitted to the screen, or zoomed through ZOOMS in a box that
-// scrolls, which keeps the point in its middle as the zoom changes. Over it, shown as the viewer
-// opens and hidden or shown again by a tap or a click on the image, the controls: its name and
-// which of how many it is, Close, the previous and next images, and zoom out and in with the
-// level between, each waiting at its end, with no going round. A swipe sideways, at the fitted
-// zoom only, and the arrow keys move between them; once zoomed the arrow keys and a finger move
-// the image instead; `+` or `=`, `-` and `0` zoom in, out and back to fitted. Moving to another
-// image fits it again. Tab shows the controls hidden. Escape closes it, as every dialog's does.
+// The images of a folder, as listed when one was opened (`images`), over the whole screen on
+// black, starting at `name`, which is alone where they leave it out: one fitted to the screen, or
+// zoomed through ZOOMS in a box that scrolls, which keeps the point in its middle as the zoom
+// changes. Over it, shown as the viewer opens and hidden or shown again by a tap or a click on the
+// image, the controls: its name and which of how many it is, Close, the previous and next images,
+// and zoom out and in with the level between, each waiting at its end, with no going round. A
+// swipe sideways, at the fitted zoom only, and the arrow keys move between them; once zoomed the
+// arrow keys and a finger move the image instead; `+` or `=`, `-` and `0` zoom in, out and back to
+// fitted. Moving to another image fits it again. Tab shows the controls hidden. Escape closes it,
+// as every dialog's does.
 function ImageViewer({
   base,
   folder,
-  names,
-  start,
+  images,
+  name: start,
+  onShown,
   onClose,
-}: Viewing & { base: string; onClose: () => void }) {
-  const [at, setAt] = useState(start);
+}: {
+  base: string;
+  folder: string;
+  images: string[];
+  name: string;
+  onShown: (name: string) => void;
+  onClose: () => void;
+}) {
+  const [names] = useState(images.includes(start) ? images : [start]);
+  const [at, setAt] = useState(names.indexOf(start));
   const [controls, setControls] = useState(true);
   const [zoom, setZoom] = useState(0);
   // The object URL of an image that could not be drawn.
@@ -1017,6 +1131,16 @@ function ImageViewer({
   const fitted = zoom === 0;
   const first = at === 0;
   const last = at === names.length - 1;
+
+  // The image moved to is told once it has loaded or failed, not as each is passed by: a browser
+  // refuses an address changed as often as a held key repeats.
+  const told = useRef(name);
+  const settled = shown !== null || error !== null;
+  useEffect(() => {
+    if (!settled || told.current === name) return;
+    told.current = name;
+    onShown(name);
+  }, [settled, name, onShown]);
 
   function go(to: number) {
     if (to < 0 || to >= names.length) return;
@@ -1200,26 +1324,71 @@ function ImageViewer({
   );
 }
 
-// A file opened over the page as text: "Opening…" while it loads, then it, or why not, over
-// Download, which closes the dialog and downloads it as its row does. It is put in as text and
-// never as a page, whatever it holds; an image the server says it is instead is shown as one.
-// Closing the dialog ends the loading. Focus starts on the dialog, which the arrow keys then
-// scroll.
+// The line `line` of the text: its number, and where it starts and ends, its line break in it. Past
+// the end it is the last line, and not the nothing after a final line break.
+type Line = { number: number; start: number; end: number };
+function lineOf(text: string, line: number): Line {
+  let start = 0;
+  let number = 1;
+  for (; number < line; number++) {
+    const next = text.indexOf("\n", start) + 1;
+    if (next === 0 || next === text.length) break;
+    start = next;
+  }
+  return { number, start, end: text.indexOf("\n", start) + 1 || text.length };
+}
+
+// A file's text as it is written, with the line a link gave, if one did, marked and brought to the
+// middle as it is drawn, or, where it wraps over more than half the dialog, its start to the top.
+function OpenedText({ text, line }: { text: string; line: Line | null }) {
+  const mark = useRef<HTMLElement>(null);
+  const start = line?.start;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scrolled to whenever another line, or a line of another text, is marked
+  useLayoutEffect(() => {
+    const marked = mark.current;
+    if (marked === null) return;
+    const room = marked.closest("dialog")?.clientHeight ?? 0;
+    marked.scrollIntoView?.({ block: marked.offsetHeight > room / 2 ? "start" : "center" });
+  }, [text, start]);
+  if (line === null)
+    return (
+      <pre className="opened-text" translate="no">
+        {text}
+      </pre>
+    );
+  return (
+    <pre className="opened-text" translate="no">
+      {text.slice(0, line.start)}
+      <mark ref={mark}>{text.slice(line.start, line.end)}</mark>
+      {text.slice(line.end)}
+    </pre>
+  );
+}
+
+// A file opened over the page as text, at `line` if one is given: "Opening…" while it loads, then
+// it, or why not, over Download, which closes the dialog and downloads it as its row does. It is
+// put in as text and never as a page, whatever it holds; an image the server says it is instead is
+// shown as one. Closing the dialog ends the loading. Focus starts on the dialog, which the arrow
+// keys then scroll.
 function OpenDialog({
   base,
   path,
   name,
+  line,
   onDownload,
   onClose,
 }: {
   base: string;
   path: string;
   name: string;
+  line: number | null;
   onDownload: () => void;
   onClose: () => void;
 }) {
   const { shown, error } = useOpened(base, path);
   const [broken, setBroken] = useState(false);
+  const text = shown !== null && "text" in shown ? shown.text : "";
+  const at = line === null || text === "" ? null : lineOf(text, line);
 
   function download(event: FormEvent) {
     event.preventDefault();
@@ -1244,16 +1413,15 @@ function OpenDialog({
     body = (
       <img className="opened-image" src={shown.image} alt={name} onError={() => setBroken(true)} />
     );
-  else if (shown.text === "") body = <p className="muted">{m.filesOpenEmpty}</p>;
-  else
-    body = (
-      <pre className="opened-text" translate="no">
-        {shown.text}
-      </pre>
-    );
+  else if (text === "") body = <p className="muted">{m.filesOpenEmpty}</p>;
+  else body = <OpenedText text={text} line={at} />;
   return (
     <Dialog owner="OpenDialog" title={name} onClose={onClose} large focusDialog>
       <form noValidate onSubmit={download}>
+        {/* the line marked, said once the text is there */}
+        <p className="visually-hidden" role="status">
+          {at !== null && m.filesOpenLine(at.number)}
+        </p>
         {body}
         <div className="actions footer">
           <button type="submit" className="primary">

@@ -35,6 +35,11 @@ made, rebuilt or brought back: those that were ready still read **ready** in rcm
 though a container that stopped is not started and one that was lost is not made again, and
 their servers are not started.
 
+When a workspace's server starts and rcman could not write where links to the workspace's files
+start, it says so at warning level from the same logger, with the workspace's number and why: "where
+links to its files start was not written for Claude". The server starts all the same, and Claude
+gives a file's path instead of a link, or a link as the file written before has it.
+
 Those about the [Monitor](monitor.md) come from the logger `rcman.monitor`: a round
 that started to fail, or fails for another reason than before, with why, at error level, and
 that it collected again, at info level; nothing is written while a round goes on failing for

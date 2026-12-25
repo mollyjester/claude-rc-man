@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 import uvicorn
-from rcman import audit
+from rcman import audit, files
 from rcman import runtime as rt
 from rcman.files_settings import DEFAULTS
 
@@ -186,6 +186,33 @@ def test_the_top_is_listed_folders_first_without_claude_home_and_containers(app,
     assert f'graphroot="{rt.VOLUME_MOUNT}/{rt.CONTAINERS}/storage"' in storage
 
 
+def test_a_path_that_names_a_file_answers_its_folder_and_the_file(app, client, monkeypatch):
+    """Also one the folder's list leaves out, being full."""
+    made = made_workspace(client, ALICE, "alpha")
+    layout = layout_of(app, made)
+    for name in ("a b.txt", "shot.PNG"):
+        Path(layout.work, name).write_bytes(b"x")
+
+    def listed(path: str) -> dict:
+        r = client.get(files_of(made), params={"path": path}, headers=as_user(ALICE))
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def named(path: str) -> tuple:
+        found = listed(path)
+        return found["path"], found["file"], found["missing"]
+
+    assert named("work") == named(f"{layout.volume}/work/") == ("work", None, None)
+    assert named(layout.volume) == ("", None, None)
+    assert len(listed("work/shot.PNG")["entries"]) == 2
+    monkeypatch.setattr(files, "LISTING_CAP", 1)
+    text, image = ({"name": "a b.txt", "image": False}, {"name": "shot.PNG", "image": True})
+    for top in ("", f"{layout.volume}/"):
+        assert named(f"{top}work/a b.txt") == ("work", text, None)
+        assert named(f"{top}work//shot.PNG") == ("work", image, None)
+        assert named(f"{top}work/gone.txt") == ("work", None, "gone.txt")
+
+
 def test_a_file_downloads_as_it_is(app, client, settings):
     made = made_workspace(client, ALICE, "alpha")
     Path(layout_of(app, made).work, "a b.txt").write_bytes(b"bytes")
@@ -289,7 +316,10 @@ def test_the_resolver_refuses_escapes_and_hidden_folders_and_lets_a_link_inside_
     (work / "out").symlink_to(f"../{rt.CONFIG}")
     (work / "up").symlink_to("/")
     (work / "in").symlink_to("src")
-    for path in (f"work/../{rt.CONFIG}", f"{rt.CONFIG}/x", "work/out", "work/up"):
+    hidden = Path(layout_of(app, made).config, "settings.json")
+    hidden.write_bytes(b"{}")  # a file there is refused as a missing one is
+    paths = (f"work/../{rt.CONFIG}", f"{rt.CONFIG}/x", "work/out", "work/up", "/etc/passwd")
+    for path in (*paths, f"{rt.CONFIG}/settings.json", str(hidden)):
         r = client.get(files_of(made), params={"path": path}, headers=as_user(ALICE))
         assert (r.status_code, r.json()["code"]) == (400, "file_path_refused"), path
     r = client.get(files_of(made), params={"path": "work/in"}, headers=as_user(ALICE))

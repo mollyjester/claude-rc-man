@@ -34,6 +34,9 @@ def test_one_person_uploads_to_the_shared_space_and_another_lists_downloads_and_
     listed = client.get(FILES, params={"path": ""}, headers=as_user(BOB)).json()
     (entry,) = listed["entries"]
     assert (entry["name"], entry["size"], entry["deletable"]) == ("report.txt", 6, True)
+    full = f"{app.state.shared.place(1).layout.volume}/report.txt"
+    named = client.get(FILES, params={"path": full}, headers=as_user(BOB)).json()
+    assert (named["path"], named["file"]) == ("", {"name": "report.txt", "image": False})
     navigation = {**as_user(BOB), "Sec-Fetch-Site": "same-origin"}
     r = client.get(f"{FILES}/download", params={"path": "report.txt"}, headers=navigation)
     assert (r.status_code, r.content) == (200, b"report")

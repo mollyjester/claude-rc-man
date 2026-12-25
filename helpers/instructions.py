@@ -10,6 +10,9 @@ FILES, its fragments in order (``compose``), into the folder FOLDER of the tools
 (installer/install.py ensure_instructions), and the runtime binds the one ``file_for`` names
 (rcman/runtime.py).
 
+Where links to a workspace's files start differs from one workspace to another, so it is in a file
+of its own, LINKS_FILE, with the text of ``links``, which rcman writes in the workspace.
+
 TOOLS_LABEL is the default image's label (installer/workspace/Containerfile): an image that
 carries it, the default image or one built from it, has the tools the default image has. It is
 not one of rcman's own labels (rcman.*), which an image is refused for carrying.
@@ -44,6 +47,14 @@ FILES = {
     DEFAULT_TOOLS: (COMMON, GH, TOOLS),
 }
 
+# The part of COMMON on giving the operator a link to a file, by its heading.
+SHARING = "Sharing a file with the operator"
+# What COMMON cannot say, being the same in every workspace: where a link to a file of the
+# workspace starts (``links``). rcman writes it before each start of the workspace's server
+# (rcman/workspaces.py) as this path under its Claude configuration, in the folder whose files
+# Claude Code reads into every session as the person's own instructions.
+LINKS_FILE = "/rules/rcman.md"
+
 # What a path of an image is, as its probe reads it; a path the image does not have is not read
 # as anything.
 IS_FOLDER, IS_FILE, IS_LINK, IS_OTHER = "folder", "file", "link", "other"
@@ -53,6 +64,20 @@ def compose(fragments: Path, name: str) -> str:
     """The text of the file ``name`` of FILES: its fragments, from the folder ``fragments``, in
     order, a blank line between each and the next."""
     return "\n".join((fragments / part).read_text(encoding="utf-8") for part in FILES[name])
+
+
+def links(origin: str, workspace: int) -> str:
+    """The text of LINKS_FILE in the workspace ``workspace`` of the rcman at ``origin``."""
+    return f"""# This rcman workspace's links
+
+rcman writes this file again each time this workspace's server starts.
+
+A link that opens a file of this workspace in rcman starts with
+`{origin}/?workspace={workspace}&tab=files&path=`
+and goes on with the file's full path.
+
+How to use it: *{SHARING}* in rcman's instructions.
+"""
 
 
 def file_for(default_image: bool, labels: Mapping[str, str]) -> str:

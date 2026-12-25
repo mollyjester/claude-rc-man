@@ -308,7 +308,10 @@ credentials file every workspace of theirs shares (see
   `claude_not_logged_in`
   while the person has no `claude_account`, and `claude_signing_out` while a
   sign-out waits; otherwise it seeds `oauthAccount` into the workspace's
-  `.claude.json`, keeping every other key, owner-only, before the server starts.
+  `.claude.json`, keeping every other key, owner-only, before the server starts. Then it writes
+  where links to the workspace's files start among Claude's rules (`_write_links`, see
+  [runtime.md](runtime.md#workspace-instructions)), without which the server starts all the same.
+  A Start of a server that runs writes neither.
 - **Signing out of Claude** (`POST /api/claude/logout`, `claude.disconnect`):
   with `keep_sessions`, the default, the person is marked signing out and
   `settle` finishes once none of their servers runs and no sign-in of theirs
@@ -558,8 +561,15 @@ The routes of `routers/files.py`, under `/api/workspaces/{workspace}/files`, eac
 workspace's owner only and while it is ready (`Workspaces.ready`, whose refusals say why it is
 not):
 
-- `GET ?path=` lists a folder: `{path, entries, more, now}`, and at the top `reserved` too, the
-  names `Layout.hidden` gives, which are never listed and which an upload there is refused. Each
+- `GET ?path=` lists a folder: `{path, file, missing, entries, more, now}`, and at the top
+  `reserved` too, the names `Layout.hidden` gives, which are never listed and which an upload there
+  is refused. `path` in the answer is always the folder listed, from the top. `file` and `missing`
+  are null for a folder. Where the path asked for names a file, its folder is listed and `file` is
+  `{name, image}`, `image` as opening it judges it, also for one that `more` leaves out; where
+  nothing of the name is there, its folder is listed and `missing` is the name (`listed` in
+  `routers/files.py`). What is there and is neither a folder nor a file, a folder that cannot be
+  entered, a link that leads nowhere that the folder lists, and a path whose folder cannot be listed
+  either keep their refusal. Each
   entry is `{name, kind, size, changed, target, deletable, downloadable, image}`: `deletable` is
   false for the work folder (`Layout.kept`), `downloadable` for what is neither a file, a folder
   nor a link to either, and both for a name that cannot be sent back as it is, not UTF-8 or refused
@@ -609,8 +619,11 @@ which would queue everyone behind one person's huge folder: at most `SHARED_READ
 (`files_timeout`).
 
 **Paths.** `path` is relative to the volume, empty for the top, held to `rules.FILES_PATH`, and
-`name` to `rules.FILE_NAME`, as fields. Every script `files.py` holds begins with the one
-resolver, `files.RESOLVE`, run by the workspace's shell in the same process as what reads or
+`name` to `rules.FILE_NAME`, as fields. The listing alone also takes the full path, as programs
+in the workspace see it, which a link Claude gave holds (`rules.FILES_LINK_PATH`): it must be
+`Layout.volume` or under it by its text (`file_path_refused`), and is taken from there on
+(`_from_top`), so the frontend holds no path of the runtime's. Every script `files.py` holds
+begins with the one resolver, `files.RESOLVE`, run by the workspace's shell in the same process as what reads or
 writes: `realpath` resolves the path, and the script refuses it (`files.REFUSED`,
 `file_path_refused`) unless it stays in the volume and out of the hidden folders at its top, and
 tests itself that it is there (`files.NOT_FOUND`, `file_not_found`), since `realpath` passes a
@@ -1211,9 +1224,9 @@ nothing about it.
   starts at the page's gutter, an `h1`, and a card with the refusal
   named by `?error=` (looked up, never echoed) as a `role="alert"` message bar, with the app's
   problem icon drawn inline (`auth.PROBLEM_ICON`, the frontend's `ProblemIcon`), and
-  **Sign in with Google** and **Sign in with Microsoft** as two plain links. `rd` passes
-  `forward.safe_return` first, and each address is built as
-  `html.escape(base + "?rd=" + urllib.parse.quote(rd, safe="/"), quote=True)`, the 303's
+  **Sign in with Google** and **Sign in with Microsoft** as two plain links. The page
+  asked for, which Caddy writes unescaped (`auth._asked_for`, see [installer.md](installer.md#caddy)),
+  passes `forward.safe_return` first, and each address is built as `html.escape(base + "?rd=" + urllib.parse.quote(rd, safe="/"), quote=True)`, the 303's
   `Location` encoded the same way. Its own `Content-Security-Policy` (`auth.POLICY`: nothing
   but inline styles and images of its own, no form, no base, no framing) and
   `Cache-Control: no-store`; `headers.SecurityHeaders` keeps a header an answer sets itself, so

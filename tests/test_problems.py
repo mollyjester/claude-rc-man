@@ -541,7 +541,7 @@ def test_a_route_whose_request_is_refused_is_found():
 
 
 # A few values that break most patterns, tried in order.
-REFUSAL_CANDIDATES = ("\x01", " ", "", "/")
+REFUSAL_CANDIDATES = ("\x01", " ", "", "/", "\x00")
 OMIT = object()  # a violation that leaves the field out
 LONE_SURROGATE = object()  # a violation only raw JSON can send: "\ud800", half a character
 

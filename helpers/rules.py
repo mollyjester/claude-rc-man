@@ -273,6 +273,13 @@ FILES_PATH = Rule(
     "may not hold a null character or a line break, and may be at most "
     f"{MAX_FILES_PATH_LENGTH} characters long.",
 )
+# The same path as a listing takes it, such as from a link Claude gave: it may also be the full
+# one, as the workspace's programs see it, which begins with a slash.
+FILES_LINK_PATH = Rule(
+    re.compile(rf"[^{_NUL}{_BREAK}]+"),
+    "Give a full path, or one from the top of these files. It may not hold a null character or "
+    f"a line break, and may be at most {MAX_FILES_PATH_LENGTH} characters long.",
+)
 # The name a file is uploaded under: one part of a path, not . or .., the names of a folder and
 # the one above it.
 MAX_FILE_NAME_LENGTH = 255

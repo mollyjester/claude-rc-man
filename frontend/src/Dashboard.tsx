@@ -1094,9 +1094,9 @@ const TABS = [
   { name: "terminal", label: m.tabTerminal },
   { name: "files", label: m.tabFiles },
 ] as const;
-// What the Files tab keeps in the address beside it: whose files, the folder shown and the row
-// marked.
-const FILES_PLACE = ["space", "path", "file"];
+// What the Files tab keeps in the address beside it: whose files, the folder shown or the file
+// open, the row marked and the line of the file.
+const FILES_PLACE = ["space", "path", "file", "line"];
 type TabName = (typeof TABS)[number]["name"];
 
 // Which tab the address shows, and the choice of another, kept in the address in place of

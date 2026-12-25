@@ -47,7 +47,8 @@ from dataclasses import dataclass
 from helpers import rules
 from rcman.runtime import Layout
 
-# What an upload's temporary file is called, in the folder the file goes to, before its token.
+# What a temporary file is called before its token, in the folder the file goes to: an upload's, and
+# that of the file that says where links to a workspace's files start (workspaces.py).
 TEMPORARY_PREFIX = ".rcman-upload-"
 # How many entries a listing holds at most: folders first, then the rest.
 LISTING_CAP = 500
@@ -426,7 +427,8 @@ def parse_deleted(out: bytes, names: Sequence[str]) -> Deleted:
 
 
 def temporary_name() -> str:
-    """A new name for an upload's temporary file."""
+    """A new name for the temporary file of an upload, or of the write of where links to a
+    workspace's files start."""
     return f"{TEMPORARY_PREFIX}{secrets.token_hex(8)}"
 
 

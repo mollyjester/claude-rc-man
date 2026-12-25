@@ -45,6 +45,8 @@
   --sidebar: 15rem;
   /* the bar over a workspace's panel on a phone, which what is scrolled to stops below too */
   --panel-bar: 3rem;
+  /* the height of a dialog's cross, larger on a touch screen */
+  --dialog-close: var(--control);
 
   /* elevation: only what floats over the page has a shadow */
   --elevation-popover: 0 0 2px var(--shadow-ambient), 0 8px 16px var(--shadow);
@@ -1600,6 +1602,50 @@ button.entry-name::after {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   tab-size: 4;
+}
+/* the line a link gave: across the text's whole width and a little past it, so that its words
+   stay in line with the others'; it holds its line break, so that an empty one has its height */
+.opened-text mark {
+  display: block;
+  margin-inline: calc(-1 * var(--space-2));
+  padding-inline: var(--space-2);
+  background: var(--accent-soft);
+  color: inherit;
+  box-shadow: inset 3px 0 var(--accent-stroke);
+}
+/* While a text is shown its name and the cross keep to the dialog's top as its buttons keep to its
+   foot, since a link opens it scrolled to a line. The name takes two lines at most, so that it
+   never covers the text, and what is scrolled to, by a page's key too, stops short of both. The
+   cross, which comes last, is put before the head, taking no room there. */
+dialog.dialog[open]:has(.opened-text) {
+  display: flex;
+  flex-direction: column;
+  scroll-padding-block: 5.5rem 4.5rem;
+}
+dialog:has(.opened-text) > .dialog-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+:where(dialog:has(.opened-text)) > .dialog-head > h2 {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+dialog:has(.opened-text) > .dialog-body {
+  padding-top: var(--space-3);
+}
+dialog:has(.opened-text) > .dialog-close {
+  position: sticky;
+  right: auto;
+  z-index: 2;
+  order: -1;
+  flex: none;
+  align-self: flex-end;
+  margin: var(--space-4) var(--space-4) calc(-1 * (var(--space-4) + var(--dialog-close))) 0;
 }
 .opened-image {
   display: block;
@@ -3322,9 +3368,10 @@ td.result-failed {
 }
 
 /* With forced colours the accent's bar, a background, is not drawn: an outline marks the page
-   where you are instead, and a special key held. */
+   where you are instead, and a special key held, and the line a link gave. */
 @media (forced-colors: active) {
   nav.sidebar a[aria-current="page"],
+  .opened-text mark,
   .terminal-key-grid > button[aria-pressed="true"],
   .span-choice:has(> input:checked) {
     outline: 2px solid;
@@ -3471,6 +3518,9 @@ td.result-failed {
   .dialog-close {
     top: var(--space-2);
     right: var(--space-2);
+  }
+  dialog:has(.opened-text) > .dialog-close {
+    margin: var(--space-2) var(--space-2) calc(-1 * (var(--space-2) + var(--dialog-close))) 0;
   }
   dialog.dialog .footer {
     margin: var(--space-4) calc(-1 * var(--space-4)) 0;
@@ -3820,6 +3870,7 @@ td.result-failed {
 @media (pointer: coarse) {
   :root {
     --panel-bar: 3.5rem;
+    --dialog-close: var(--touch);
   }
   button,
   a.button,

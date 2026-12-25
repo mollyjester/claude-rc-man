@@ -459,10 +459,14 @@ A request without a sign-in is redirected to `/oauth2/start?rd={uri}`, the page 
 path, which rcman holds to `forward.safe_return` and passes on, encoded, to oauth2-proxy's
 `/oauth2/sign_in` or to Microsoft sign-in: oauth2-proxy refuses an absolute `rd` unless its
 domain is in `whitelist_domains`, and then sends the browser to `/`. Caddy cannot escape `{uri}`
-into the query, so rcman reads `rd` only up to the first `&` of the page's query: a deep link
-keeps its first query parameter (`docs/app.md` tells colleagues). A `+` in it comes back as a
-space, which `safe_return` refuses, so the page falls back to the start page. The page's own
-**Sign in again** escapes the whole of it ([frontend.md](frontend.md#reporting-failures)).
+into the query, so the page's own query runs on in rcman's: where the raw query begins `rd=/`
+(`auth.RAW_RETURN`), rcman takes everything after `rd=` as the page, exactly as it came, and reads
+no `error` of its own from it, so a deep link keeps its whole query, a `+` and a percent-encoding in
+it too. The page's own
+**Sign in again** escapes the whole of it, its first slash too
+([frontend.md](frontend.md#reporting-failures)), and is read as any parameter. oauth2-proxy
+refuses an `rd` with `//`, `/./` or `/../` anywhere, so such a page comes back as the start page
+after Google's sign-in.
 
 Not covered: `caddy validate` does not see variables a drop-in of the unit sets, and there is no
 health check through Caddy; the stubbed installation runs no Caddy.

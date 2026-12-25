@@ -546,6 +546,10 @@ at, and asserts nothing. What only a browser could check is given up:
   posted from the port's own page, and anyone else refused it; and what that left: a
   deleted person's containers and volumes gone, the pushes' author, and the token in no audit
   row or line of rcman's output;
+- the Files tab: that a link's line is really scrolled to and can be read in both schemes, the
+  file's name and the cross in view over it, which only `make screenshot`'s `files-open-line` state
+  shows; and that a held arrow key in the image viewer does not change the address too often for the
+  browser;
 - the rules [frontend.md](frontend.md#rules-it-keeps) lists that a browser would show are kept
   by hand.
 
@@ -581,7 +585,12 @@ ending, and a paste or a report passing one by; the formats but sizes
 and moments; the Monitor page's History card but for the one format of a chart's times it tests
 (the hour and minute), its **Not collected** state while the Host scope is off, its SVG drawing
 and its layout on a phone, which no browser checks, a failed read of the history, and a span
-other than Live left unread by a usage round but for 1 week; and the tests of the tests' own
+other than Live left unread by a usage round but for 1 week; of a link to a file, a line past the
+end, one that is no number or is given for an image, one that wraps over most of the dialog, and
+which line it is said to be, a text over the limit, a full path refused, Refresh asking again for
+what was missing and saying that a folder is gone however the address writes it, an upload of what
+was missing not opening it, a listing answered while the workspace is down, an upload that ends
+while a file is open, and the refusal of a download of a file its folder does not list; and the tests of the tests' own
 helpers, the fake dialog, the stylesheet's reader
 and the guides' table reader among them.
 
@@ -753,7 +762,12 @@ workspace whose server cannot be read in everyone's listing; the service's start
 seccomp profile and instructions and telling the monitor of the restore; the schema of each
 migration since the first one by one; the route enumeration's own checks beyond its planted
 twins; audit retention run again while rcman runs, and the refill of the limit on a page's
-reports; and the security headers on an answer to an error nobody expected.
+reports; the security headers on an answer to an error nobody expected; a link to a file whose
+folder is gone too, to a link that leads nowhere, to a folder that cannot be entered, and to `.` or `..`;
+where links start not written, for a `rules` that is a link, a write that fails or one that does
+not end; a page asked for signed out carried through real Google, Microsoft and Caddy; and whether
+a real session follows the instructions, which is a check of
+[the real-Claude list](real-claude-checklist.md).
 
 The repository's guards and the tests' own tooling are held to their guards, each with its
 real-tree check and one planted twin, and to one test for each thing the tooling does, on the

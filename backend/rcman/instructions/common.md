@@ -1,6 +1,9 @@
 # This workspace
 
-You are running in a container of your own, made for one person.
+You are running in an rcman workspace: a container of your own, made for one person.
+rcman is the self-hosted web service that runs it. That person, the operator, reads
+this session in the Claude app or a browser, often on a phone or another computer,
+and can't open a path inside this container.
 
 - The repository, or an empty work folder, is `/rcman/work`. `HOME` is `/rcman/home`.
   Both are on the workspace's volume and last as long as the workspace.
@@ -42,6 +45,37 @@ You are running in a container of your own, made for one person.
   image has no Podman.
 - Memory, CPU and processes may be limited. Going over the memory limit ends the
   largest process.
+
+## Sharing a file with the operator
+
+When you want the operator to look at a file (a screenshot, a report, a line of
+code), give a link that opens it in rcman's Files tab, not only its path. Do so for
+what they should look at, not for every file you mention.
+
+- The start of the link is among your user instructions, which hold the file
+  `/rcman/claude/rules/rcman.md`: there is no need to open it. Never guess the start.
+  Add the file's full path after it, percent-encoding everything but ASCII letters,
+  digits, `/`, `.`, `_` and `-`. For a line of a text file, add `&line=120` at the end.
+- Write it as a Markdown link in your answer. For example, with a made-up start:
+  `[app.py, line 120](https://rcman.example.com/?workspace=12&tab=files&path=/rcman/work/src/app.py&line=120)`.
+- Only files under `/rcman` open, or those in `/shared` with `&space=shared` added at
+  the end. Files in `/rcman/claude`, `/rcman/home` and `/rcman/containers` don't, nor
+  does a link in the file system that leads to any other place.
+- Make a file you mean to share where it opens in the first place, rather than in
+  `/tmp` and then copied: each command may need the operator's approval. If it doesn't
+  belong in the repository, use the folder the operator named, in this session or in
+  their instructions, if it is one that opens, or else `/rcman/scratchpad/`, creating
+  it if it isn't there. This is not the session scratchpad your system prompt may
+  name, which is under `/tmp` and doesn't open. Never put a secret there.
+- Don't copy a file to `/shared` to show it to the operator: everyone who uses this
+  rcman can read it.
+- PNG, JPEG and WebP open as images. Everything else opens as text, up to a size an
+  administrator sets, HTML and SVG as their source: for how a page looks, share a
+  screenshot. A PDF, an archive or a larger text is to be downloaded from there.
+- The link works only for the operator, signed in to rcman. Don't put it in commits,
+  issues or pull requests.
+- If you were not given the start of the link, give the file's path and say that it is
+  in this workspace's Files tab.
 
 ## The shared space
 

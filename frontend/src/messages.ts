@@ -219,10 +219,15 @@ export const m = {
   filesLoading: "Loading files…",
   // Under a refused listing: the crumbs above lead back.
   filesGoUp: "Go back to a folder above.",
+  // Over the folder a link's file was to be in, where nothing of its name is.
+  filesMissing: (name: string) =>
+    `${name} was not found. It may have been moved, renamed or deleted.`,
   // A row's Download while rcman looks before the download starts.
   filesPreparing: "Preparing…",
   // A file opened over the page, under its name.
   filesOpening: "Opening…",
+  // Which line a link brought into view, for assistive technology.
+  filesOpenLine: (line: number) => `Line ${line}`,
   filesOpenDownload: "Download",
   filesOpenEmpty: "This file is empty.",
   filesOpenTooBig: (limit: string) =>
@@ -240,7 +245,8 @@ export const m = {
   viewerZoomIn: "Zoom in",
   viewerZoomOut: "Zoom out",
   viewerZoom: (percent: number) => `${percent}%`,
-  viewerNoImage: "This image cannot be shown. Download it from its row instead.",
+  // An image a link opened may have no row, where its folder has more than are listed.
+  viewerNoImage: "This image cannot be shown. If its folder lists it, download it from its row.",
   filesTooBig: (name: string, size: string, limit: string) =>
     `${name} is ${size}. Folders up to ${limit} can be downloaded.`,
   filesUnreadable: (name: string, path: string) =>
